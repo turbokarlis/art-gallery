@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Schülerkunst-Museum</title>
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <div id="app">
+    <div id="stage" aria-label="3D-Museum. Ziehen zum Umsehen, W A S D zum Gehen."></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="eyebrow">Virtuelles Museum</span>
+        <span class="name">Schülerkunst</span>
+      </div>
+    </header>
+
+    <div class="hint" id="hint"></div>
+
+    <div class="viewbar" id="viewbar" hidden>
+      <button class="btn" id="vPrev" aria-label="Vorheriges Werk">‹</button>
+      <button class="btn" id="vInfo">Infos</button>
+      <button class="btn primary" id="vBack">Zurück</button>
+      <button class="btn" id="vNext" aria-label="Nächstes Werk">›</button>
+    </div>
+
+    <aside class="drawer" id="info" aria-label="Informationen zum Werk">
+      <header>
+        <span class="catno" id="infoCat"></span>
+        <button class="icon-btn" id="infoClose" aria-label="Schließen">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <div class="body">
+        <div class="art-img"><img id="infoImg" alt=""></div>
+        <h1 class="art-title" id="infoTitle"></h1>
+        <dl class="facts" id="infoFacts"></dl>
+        <p class="art-desc" id="infoDesc"></p>
+      </div>
+    </aside>
+
+    <div class="loading" id="loading">Das Museum öffnet …</div>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

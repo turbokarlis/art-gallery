@@ -1,0 +1,271 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { buildRoom } from './room.js';
+import { hang, viewPose } from './artworks.js';
+import { Player } from './player.js';
+import { ARTWORKS } from './data.js';
+
+const $ = (s) => document.querySelector(s);
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isTouch = matchMedia('(pointer: coarse)').matches;
+
+// ---------- Renderer, Szene, Kamera ----------
+const stage = $('#stage');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+} catch {
+  $('#loading').textContent = 'Dieser Browser kann leider keine 3D-Grafik anzeigen.';
+  throw new Error('WebGL nicht verfügbar');
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1416);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.35;
+
+const camera = new THREE.PerspectiveCamera(66, 1, 0.05, 100);
+camera.rotation.order = 'YXZ';
+
+const room = buildRoom(scene, renderer);
+const player = new Player(camera, room.solids);
+
+// ---------- Kunstwerke aufhängen ----------
+/** @type {Map<string, {art: any, slot: any, w: number, h: number}>} */
+const hung = new Map();
+const pickables = [];
+const order = [];
+const catLabel = (i) => 'Nr. ' + String(i + 1).padStart(2, '0');
+
+Promise.all(
+  ARTWORKS.slice(0, room.slots.length).map(async (art, i) => {
+    const slot = room.slots[i];
+    const res = await hang(scene, renderer, art, slot, catLabel(i));
+    hung.set(art.id, { art, slot, w: res.w, h: res.h, index: i });
+    order[i] = art.id;
+    pickables.push(...res.pickables);
+  }),
+).finally(() => $('#loading').classList.add('gone'));
+
+// ---------- Betrachten: Bild anklicken = groß ansehen ----------
+let viewing = null;   // id des Werks, das gerade groß gezeigt wird
+let returnPose = null;
+
+function viewArt(id) {
+  const h = hung.get(id);
+  if (!h) return;
+  if (!viewing) returnPose = player.pose();
+  viewing = id;
+  player.locked = true;
+  player.flyTo(viewPose(h.slot, h.w, h.h, camera), { instant: reduceMotion });
+  $('#viewbar').hidden = false;
+  $('#hint').classList.add('faded');
+  if ($('#info').classList.contains('open')) showInfo(id);
+}
+
+function leaveView({ flyBack = true } = {}) {
+  if (!viewing) return;
+  viewing = null;
+  $('#viewbar').hidden = true;
+  if (flyBack && returnPose) {
+    player.flyTo(returnPose, { instant: reduceMotion, onDone: () => { player.locked = false; } });
+  } else {
+    player.fly = null;
+    player.locked = false;
+  }
+  returnPose = null;
+}
+
+function stepView(dir) {
+  const i = order.indexOf(viewing);
+  const next = order[(i + dir + order.length) % order.length];
+  viewArt(next);
+}
+
+$('#vBack').onclick = () => leaveView();
+$('#vPrev').onclick = () => stepView(-1);
+$('#vNext').onclick = () => stepView(1);
+$('#vInfo').onclick = () => viewing && showInfo(viewing);
+
+// ---------- Infos (Schild anklicken) ----------
+function showInfo(id) {
+  const { art, index } = hung.get(id);
+  $('#infoCat').textContent = catLabel(index);
+  $('#infoImg').src = art.image;
+  $('#infoImg').alt = art.title;
+  $('#infoTitle').textContent = art.title || 'Ohne Titel';
+  const facts = [
+    ['Von', art.initials],
+    ['Jahr', art.year],
+    ['Technik', art.medium],
+    ['Größe', art.size],
+    ['Klasse', art.klasse],
+  ].filter(([, v]) => v);
+  if (art.example) facts.push(['Hinweis', 'Beispielbild (Platzhalter)']);
+  const dl = $('#infoFacts');
+  dl.replaceChildren(...facts.flatMap(([k, v]) => {
+    const dt = document.createElement('dt'); dt.textContent = k;
+    const dd = document.createElement('dd'); dd.textContent = v;
+    return [dt, dd];
+  }));
+  $('#infoDesc').textContent = art.description || '';
+  $('#info').classList.add('open');
+}
+const closeInfo = () => $('#info').classList.remove('open');
+$('#infoClose').onclick = closeInfo;
+
+// ---------- Maus und Touch ----------
+const ray = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const pointers = new Map();
+
+function hitAt(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  return ray.intersectObjects([...pickables, ...room.blockers, room.floor], false)[0] || null;
+}
+
+stage.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  stage.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0 });
+  stage.classList.add('dragging');
+});
+
+stage.addEventListener('pointermove', (e) => {
+  const p = pointers.get(e.pointerId);
+  if (!p) { if (e.pointerType === 'mouse') hover(e); return; }
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY; p.moved += Math.abs(dx) + Math.abs(dy);
+  if (p.moved > 5 && !viewing) {
+    const k = isTouch ? 0.006 : 0.0042;
+    player.look(dx * k, dy * k);
+    player.walkTo = null;
+    interacted();
+  }
+});
+
+function endPointer(e) {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  pointers.delete(e.pointerId);
+  if (!pointers.size) stage.classList.remove('dragging');
+  if (e.type === 'pointerup' && p.moved <= 6) click(e);
+}
+stage.addEventListener('pointerup', endPointer);
+stage.addEventListener('pointercancel', endPointer);
+stage.addEventListener('pointerleave', () => { marker.visible = false; });
+
+function click(e) {
+  const hit = hitAt(e);
+  const kind = hit?.object.userData.kind;
+  if (kind === 'info') { showInfo(hit.object.userData.artId); return; }
+  if (kind === 'art') {
+    const id = hit.object.userData.artId;
+    if (viewing === id) leaveView(); else viewArt(id);
+    interacted();
+    return;
+  }
+  if (viewing) { leaveView(); return; }
+  if (hit?.object === room.floor) {
+    player.walkTo = { x: hit.point.x, z: hit.point.z };
+    pulse(hit.point);
+    interacted();
+  }
+}
+
+// Ring auf dem Boden: zeigt, wohin man geht
+const marker = new THREE.Mesh(
+  new THREE.RingGeometry(0.2, 0.26, 40),
+  new THREE.MeshBasicMaterial({ color: 0xf4e3c0, transparent: true, opacity: 0.6, depthWrite: false }),
+);
+marker.rotation.x = -Math.PI / 2;
+marker.visible = false;
+scene.add(marker);
+let pulseT = 0;
+function pulse(p) { marker.position.set(p.x, 0.01, p.z); marker.visible = true; pulseT = 1; }
+
+let hoverQueued = false, lastHover = null;
+function hover(e) {
+  lastHover = e;
+  if (hoverQueued) return;
+  hoverQueued = true;
+  requestAnimationFrame(() => {
+    hoverQueued = false;
+    const hit = hitAt(lastHover);
+    const kind = hit?.object.userData.kind;
+    stage.classList.toggle('hover-art', kind === 'art');
+    stage.classList.toggle('hover-info', kind === 'info');
+    if (pulseT > 0) return;
+    if (!viewing && hit?.object === room.floor) {
+      marker.position.set(hit.point.x, 0.01, hit.point.z);
+      marker.material.opacity = 0.4;
+      marker.visible = true;
+    } else marker.visible = false;
+  });
+}
+
+// ---------- Tastatur ----------
+addEventListener('keydown', (e) => {
+  if (e.target.closest?.('input, textarea')) return;
+  if (e.code === 'Escape') {
+    if ($('#info').classList.contains('open')) closeInfo(); else leaveView();
+    return;
+  }
+  if (e.code === 'Space') { e.preventDefault(); return; } // kein Springen
+  player.keys[e.code] = true;
+  if (e.code.startsWith('Arrow')) e.preventDefault();
+  if (player.moving) {
+    if (viewing) leaveView({ flyBack: false });
+    player.walkTo = null;
+    interacted();
+  }
+});
+addEventListener('keyup', (e) => { player.keys[e.code] = false; });
+addEventListener('blur', () => { player.keys = {}; });
+
+// ---------- Hinweis ----------
+const hint = $('#hint');
+hint.innerHTML = isTouch
+  ? '<b>Ziehen</b> zum Umsehen · <b>Boden antippen</b> zum Hingehen · <b>Bild antippen</b> zum Vergrößern'
+  : '<b>Ziehen</b> zum Umsehen · <b>W A S D</b> oder <b>Boden anklicken</b> zum Gehen · <b>Bild anklicken</b> zum Vergrößern';
+let hinted = false;
+function interacted() {
+  if (hinted) return;
+  hinted = true;
+  setTimeout(() => hint.classList.add('faded'), 3000);
+}
+
+// ---------- Schleife ----------
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.fov = w < h ? 78 : 66;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+let last = performance.now();
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  player.update(dt);
+  if (pulseT > 0) {
+    pulseT -= dt * 1.4;
+    marker.material.opacity = Math.max(0, pulseT) * 0.8;
+    marker.scale.setScalar(1 + (1 - pulseT) * 0.6);
+    if (pulseT <= 0) { marker.visible = false; marker.scale.setScalar(1); }
+  }
+  renderer.render(scene, camera);
+});
+
+// Für Tests im Browser
+window.__museum = { player, viewArt, leaveView, showInfo, hung, camera };
