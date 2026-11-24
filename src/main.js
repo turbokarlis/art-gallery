@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildRoom } from './room.js';
 import { hang, viewPose } from './artworks.js';
 import { Player } from './player.js';
@@ -19,8 +23,13 @@ try {
   throw new Error('WebGL nicht verfügbar');
 }
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+// Hohe Qualität (Umgebungsverdeckung) auf Computern; auf Handys oder mit ?einfach aus
+const highQuality = !isTouch && !new URLSearchParams(location.search).has('einfach');
 stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -254,6 +263,21 @@ addEventListener('resize', resize);
 resize();
 
 let last = performance.now();
+// Nachbearbeitung: weiche Verschattung in Ecken und unter Möbeln (Ambient Occlusion)
+let composer = null;
+if (highQuality) {
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const ao = new GTAOPass(scene, camera, stage.clientWidth, stage.clientHeight);
+  ao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.2, scale: 1.4, samples: 12 });
+  ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  ao.blendIntensity = 1;
+  composer.addPass(ao);
+  composer.addPass(new OutputPass());
+  const size = () => composer.setSize(stage.clientWidth, stage.clientHeight);
+  addEventListener('resize', size); size();
+}
+
 renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -264,7 +288,7 @@ renderer.setAnimationLoop((now) => {
     marker.scale.setScalar(1 + (1 - pulseT) * 0.6);
     if (pulseT <= 0) { marker.visible = false; marker.scale.setScalar(1); }
   }
-  renderer.render(scene, camera);
+  if (composer) composer.render(); else renderer.render(scene, camera);
 });
 
 // Für Tests im Browser

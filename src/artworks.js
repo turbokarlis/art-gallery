@@ -1,6 +1,7 @@
 // Hängt Kunstwerke mit Goldrahmen, Schild und Spot an die Wand.
 import * as THREE from 'three';
 import { plaque, toTexture } from './textures.js';
+import { ringGeometry } from './shapes.js';
 
 export const HANG_HEIGHT = 2.1;   // Bildmitte über dem Boden (m)
 const MAX_H = 1.7;
@@ -32,50 +33,37 @@ export async function hang(scene, renderer, art, slot, catLabel) {
   g.rotation.y = Math.atan2(slot.nx, slot.nz);
 
   const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
-  pic.position.set(0, HANG_HEIGHT, 0.05);
+  pic.position.set(0, HANG_HEIGHT, 0.045);
 
-  // Rahmen aus vier Leisten mit kleiner Innenkante
+  // Rahmen: drei gerundete Profile übereinander (außen flach, Mitte erhaben, innen feine Kante)
   const frame = new THREE.Group();
-  const bars = [
-    [0, h / 2 + FRAME / 2, w + FRAME * 2, FRAME],
-    [0, -h / 2 - FRAME / 2, w + FRAME * 2, FRAME],
-    [-w / 2 - FRAME / 2, 0, FRAME, h],
-    [w / 2 + FRAME / 2, 0, FRAME, h],
+  const F = FRAME;
+  const rings = [
+    [w + F * 2, h + F * 2, w + 0.03, h + 0.03, 0.05, 0.012],
+    [w + F * 2 - 0.035, h + F * 2 - 0.035, w + 0.07, h + 0.07, 0.085, 0.026],
+    [w + 0.05, h + 0.05, w - 0.005, h - 0.005, 0.07, 0.009],
   ];
-  for (const [bx, by, bw, bh] of bars) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.09), goldMat);
-    m.position.set(bx, HANG_HEIGHT + by, 0.045);
-    frame.add(m);
-  }
-  // Profil: äußerer Wulst und innere Kante geben dem Rahmen Tiefe
-  const lip = 0.025;
-  for (const [bx, by, bw, bh] of [
-    [0, h / 2 + lip / 2, w + lip * 2, lip], [0, -h / 2 - lip / 2, w + lip * 2, lip],
-    [-w / 2 - lip / 2, 0, lip, h], [w / 2 + lip / 2, 0, lip, h],
-  ]) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.11), goldMat);
-    m.position.set(bx, HANG_HEIGHT + by, 0.055);
-    frame.add(m);
-  }
-  for (const [bx, by, bw, bh] of [
-    [0, h / 2 + FRAME - 0.015, w + FRAME * 2, 0.03], [0, -h / 2 - FRAME + 0.015, w + FRAME * 2, 0.03],
-    [-w / 2 - FRAME + 0.015, 0, 0.03, h + FRAME * 2], [w / 2 + FRAME - 0.015, 0, 0.03, h + FRAME * 2],
-  ]) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.12), goldMat);
-    m.position.set(bx, HANG_HEIGHT + by, 0.06);
+  for (const [ow, oh, iw, ih, dep, bev] of rings) {
+    const m = new THREE.Mesh(ringGeometry(ow, oh, iw, ih, dep, bev), goldMat);
+    m.position.set(0, HANG_HEIGHT, 0.001);
+    m.castShadow = true;
     frame.add(m);
   }
   const back = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.02, h + 0.02), new THREE.MeshBasicMaterial({ color: 0x1a1410 }));
-  back.position.set(0, HANG_HEIGHT, 0.04);
+  back.position.set(0, HANG_HEIGHT, 0.03);
 
   const ptex = toTexture(plaque(art, catLabel), renderer);
-  const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.175), new THREE.MeshBasicMaterial({ map: ptex }));
-  pl.position.set(w / 2 + FRAME + 0.3, PLAQUE_Y, 0.012);
+  const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.175), new THREE.MeshStandardMaterial({ map: ptex, roughness: 0.6 }));
+  pl.position.set(w / 2 + FRAME + 0.3, PLAQUE_Y, 0.017);
+  const plBack = new THREE.Mesh(new THREE.BoxGeometry(0.336, 0.191, 0.012), goldMat);
+  plBack.position.set(w / 2 + FRAME + 0.3, PLAQUE_Y, 0.008);
+  plBack.castShadow = true;
+  g.add(plBack);
 
   g.add(back, pic, frame, pl);
 
   // Bilderspot von der Decke
-  const spot = new THREE.SpotLight(0xfff0d8, 12, 0, 0.5, 0.8, 2);
+  const spot = new THREE.SpotLight(0xffdcae, 16, 0, 0.42, 1, 2);
   spot.position.set(0, 5.2, 2.0);
   spot.target.position.set(0, HANG_HEIGHT, 0);
   g.add(spot, spot.target);

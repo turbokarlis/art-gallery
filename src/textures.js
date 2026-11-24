@@ -91,3 +91,110 @@ function wrap(x, s, X, Y, w, lh, max) {
   }
   x.fillText(line, X, Y + n * lh);
 }
+
+// ---------- Materialstrukturen (Putz, Holz, Stoff) ----------
+
+/** Wertrauschen, das sich nahtlos wiederholt. */
+function tileNoise(size, cells, seed) {
+  const r = rng(seed);
+  const g = Array.from({ length: cells * cells }, () => r());
+  const at = (x, y) => g[((y % cells) + cells) % cells * cells + ((x % cells) + cells) % cells];
+  const out = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const fx = (x / size) * cells, fy = (y / size) * cells;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    const a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * sx;
+    const b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * sx;
+    out[y * size + x] = a + (b - a) * sy;
+  }
+  return out;
+}
+
+function fbm(size, seed, octaves = [[4, 0.5], [8, 0.25], [16, 0.15], [64, 0.1]]) {
+  const out = new Float32Array(size * size);
+  octaves.forEach(([cells, amp], i) => {
+    const n = tileNoise(size, cells, seed + i * 17);
+    for (let k = 0; k < out.length; k++) out[k] += n[k] * amp;
+  });
+  return out;
+}
+
+/** Normal-Map aus einer Höhenkarte (nahtlos). */
+function normalFromHeight(hgt, size, strength) {
+  const [c, x] = canvas(size);
+  const img = x.createImageData(size, size);
+  const H = (i, j) => hgt[((j + size) % size) * size + ((i + size) % size)];
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const dx = (H(i + 1, j) - H(i - 1, j)) * strength;
+    const dy = (H(i, j + 1) - H(i, j - 1)) * strength;
+    const len = Math.hypot(dx, dy, 1);
+    const k = (j * size + i) * 4;
+    img.data[k] = ((-dx / len) * 0.5 + 0.5) * 255;
+    img.data[k + 1] = ((dy / len) * 0.5 + 0.5) * 255;
+    img.data[k + 2] = ((1 / len) * 0.5 + 0.5) * 255;
+    img.data[k + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  return c;
+}
+
+export function dataTexture(c, renderer, repeat) {
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if (repeat) t.repeat.set(repeat[0], repeat[1]);
+  return t;
+}
+
+/** Feiner Wandputz: leichte Helligkeitswolken (Farbe) und eine sanfte Oberflächenstruktur. */
+export function plaster() {
+  const S = 512;
+  const h = fbm(S, 5);
+  const [c, x] = canvas(S);
+  const img = x.createImageData(S, S);
+  for (let k = 0; k < h.length; k++) {
+    const v = 236 + (h[k] - 0.5) * 30;
+    img.data[k * 4] = img.data[k * 4 + 1] = img.data[k * 4 + 2] = v; img.data[k * 4 + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  const fine = fbm(S, 9, [[32, 0.4], [128, 0.6]]);
+  return { color: c, normal: normalFromHeight(fine, S, 1.4) };
+}
+
+/** Dunkles, poliertes Holz mit Maserung (Maserung läuft horizontal). */
+export function woodGrain(base = [42, 31, 24]) {
+  const W = 1024, H = 256;
+  const [c, x] = canvas(W, H);
+  const r = rng(21);
+  const img = x.createImageData(W, H);
+  const n = tileNoise(256, 8, 4);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const warp = n[(j % 256) * 256 + (i % 256)] * 9;
+    const ring = Math.sin((j + warp) * 0.55 + Math.sin(i * 0.004) * 6) * 0.5 + 0.5;
+    const f = 0.85 + ring * 0.25;
+    const k = (j * W + i) * 4;
+    img.data[k] = base[0] * f; img.data[k + 1] = base[1] * f; img.data[k + 2] = base[2] * f; img.data[k + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  x.globalAlpha = 0.18;
+  for (let s = 0; s < 40; s++) {
+    x.strokeStyle = r() < 0.5 ? '#000' : '#6b4a33'; x.lineWidth = 0.6 + r();
+    const y0 = r() * H; x.beginPath(); x.moveTo(0, y0);
+    for (let i = 0; i <= W; i += 64) x.lineTo(i, y0 + Math.sin(i * 0.01 + s) * 3);
+    x.stroke();
+  }
+  return c;
+}
+
+/** Stoffgewebe für die Sofas (Normal-Map). */
+export function fabricNormal() {
+  const S = 256, h = new Float32Array(S * S);
+  const r = rng(33);
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    const warp = Math.sin((i / 4) * Math.PI), weft = Math.sin((j / 4) * Math.PI);
+    h[j * S + i] = ((Math.floor(i / 4) + Math.floor(j / 4)) % 2 ? warp : weft) * 0.5 + r() * 0.25;
+  }
+  return normalFromHeight(h, S, 1.2);
+}
