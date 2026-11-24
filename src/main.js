@@ -125,8 +125,30 @@ function showInfo(id) {
   $('#infoDesc').textContent = art.description || '';
   $('#info').classList.add('open');
 }
+const infoOpen = () => $('#info').classList.contains('open');
 const closeInfo = () => $('#info').classList.remove('open');
 $('#infoClose').onclick = closeInfo;
+
+// Auf dem Handy: Infos nach rechts wegwischen
+{
+  const drawer = $('#info');
+  let sx = null, sy = 0, dx = 0;
+  drawer.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') return; sx = e.clientX; sy = e.clientY; dx = 0; });
+  drawer.addEventListener('pointermove', (e) => {
+    if (sx === null) return;
+    dx = e.clientX - sx;
+    if (Math.abs(e.clientY - sy) > Math.abs(dx) && dx < 20) { sx = null; drawer.style.transform = ''; return; } // senkrecht = scrollen
+    if (dx > 0) { drawer.classList.add('swiping'); drawer.style.transform = `translateX(${dx}px)`; }
+  });
+  const end = () => {
+    if (sx === null) return;
+    sx = null;
+    drawer.classList.remove('swiping'); drawer.style.transform = '';
+    if (dx > 70) closeInfo();
+  };
+  drawer.addEventListener('pointerup', end);
+  drawer.addEventListener('pointercancel', end);
+}
 
 // ---------- Maus und Touch ----------
 const ray = new THREE.Raycaster();
@@ -175,6 +197,8 @@ function click(e) {
   const hit = hitAt(e);
   const kind = hit?.object.userData.kind;
   if (kind === 'info') { showInfo(hit.object.userData.artId); return; }
+  // Ein Klick irgendwo in den Raum schließt die Infos
+  if (infoOpen()) { closeInfo(); return; }
   if (kind === 'art') {
     const id = hit.object.userData.artId;
     if (viewing === id) leaveView(); else viewArt(id);
@@ -224,13 +248,14 @@ function hover(e) {
 addEventListener('keydown', (e) => {
   if (e.target.closest?.('input, textarea')) return;
   if (e.code === 'Escape') {
-    if ($('#info').classList.contains('open')) closeInfo(); else leaveView();
+    if (infoOpen()) closeInfo(); else leaveView();
     return;
   }
   if (e.code === 'Space') { e.preventDefault(); return; } // kein Springen
   player.keys[e.code] = true;
   if (e.code.startsWith('Arrow')) e.preventDefault();
   if (player.moving) {
+    closeInfo();   // Losgehen schließt die Infos
     if (viewing) leaveView({ flyBack: false });
     player.walkTo = null;
     interacted();
