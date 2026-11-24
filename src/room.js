@@ -5,7 +5,7 @@
 // Platzhalter, bis die eigenen Blender-Modelle fertig sind.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { herringbone, plaster, woodGrain, fabricNormal, toTexture, dataTexture, textSign, exitSign, ventGrille } from './textures.js';
+import { herringbone, plaster, woodGrain, fabricNormal, toTexture, dataTexture, textSign, exitSign } from './textures.js';
 import { ringGeometry, turnedLeg } from './shapes.js';
 
 export const ROOM = { w: 14, d: 10, h: 7 };
@@ -59,7 +59,6 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
   const creamLight = new THREE.MeshStandardMaterial({ color: 0xf3ecdf, roughness: 0.9 });
   const coveMat = new THREE.MeshStandardMaterial({ color: 0xece3d1, roughness: 0.88, side: THREE.DoubleSide });
   const trackMat = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.45, metalness: 0.6 });
-  const ventMat = new THREE.MeshStandardMaterial({ map: toTexture(ventGrille(), renderer), color: 0x9a8a70, roughness: 0.5, metalness: 0.5 });
 
   // ---------- Wände ----------
   const walls = [
@@ -174,14 +173,6 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
       g.add(rod, cup);
     }
 
-    // Lüftungsgitter in den Sockel eingelassen (nur an den langen Wänden)
-    if (!hasDoor && L > 12) {
-      for (const vx of [-L / 2 + 1.6, L / 2 - 1.6]) {
-        const v = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.3), ventMat);
-        v.position.set(vx, 0.36, 0.052); g.add(v);
-      }
-    }
-
     if (hasDoor) buildDoor(g, wall.door, { darkWood, gold, wallMat, renderer });
 
     scene.add(g);
@@ -269,12 +260,6 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
     det.position.set(sx, h - 0.02, sz); scene.add(det);
   }
 
-  // Aufsichtsstuhl in einer Ecke
-  const chair = buildChair(wood(0.5));
-  chair.position.set(-w / 2 + 1.15, 0, d / 2 - 1.15);
-  chair.rotation.y = Math.PI * 0.75;
-  scene.add(chair);
-  solids.push({ x: -w / 2 + 1.15, z: d / 2 - 1.15, hx: 0.3, hz: 0.3 });
 
   // ---------- Hängeplätze für Bilder, im Uhrzeigersinn ----------
   const slots = [];
@@ -425,18 +410,4 @@ function buildBenches({ darkWood, moulding, gold, renderer }) {
     blockers.push(seatL, seatR, backrest);
   }
   return { group, blockers };
-}
-
-/** Einfacher Holzstuhl mit rotem Polster (für die Aufsicht). */
-function buildChair(woodMat) {
-  const c = new THREE.Group();
-  const velvet = new THREE.MeshStandardMaterial({ color: 0x7a2630, roughness: 0.95 });
-  put(c, rbox(0.46, 0.05, 0.44, woodMat, 0.015), 0, 0.45, 0);
-  put(c, rbox(0.42, 0.06, 0.4, velvet, 0.03), 0, 0.5, 0.01);
-  put(c, rbox(0.44, 0.5, 0.04, woodMat, 0.015), 0, 0.75, -0.2);
-  put(c, rbox(0.36, 0.34, 0.03, velvet, 0.02), 0, 0.76, -0.175);
-  for (const [lx, lz] of [[-0.2, -0.19], [0.2, -0.19], [-0.2, 0.19], [0.2, 0.19]]) {
-    put(c, rbox(0.04, 0.45, 0.04, woodMat, 0.01), lx, 0.225, lz);
-  }
-  return c;
 }

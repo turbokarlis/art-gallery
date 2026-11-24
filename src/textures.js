@@ -220,16 +220,3 @@ export function exitSign() {
   x.fillRect(340, 88, 50, 16);
   return c;
 }
-
-/** Lüftungsgitter aus Messing (für den Sockel). */
-export function ventGrille() {
-  const [c, x] = canvas(256, 128);
-  x.fillStyle = '#7d6440'; x.fillRect(0, 0, 256, 128);
-  x.fillStyle = '#120d09';
-  for (let i = 0; i < 12; i++) for (let j = 0; j < 5; j++) {
-    const cx = 16 + i * 20 + (j % 2) * 10, cy = 16 + j * 24;
-    x.beginPath(); x.moveTo(cx, cy - 9); x.lineTo(cx + 7, cy); x.lineTo(cx, cy + 9); x.lineTo(cx - 7, cy); x.closePath(); x.fill();
-  }
-  x.strokeStyle = '#a5874f'; x.lineWidth = 6; x.strokeRect(3, 3, 250, 122);
-  return c;
-}
