@@ -21,70 +21,41 @@ export function toTexture(c, renderer, repeat) {
   return t;
 }
 
-/** Stoffbespannung (Damast) in Weinrot, wie in historischen Gemäldegalerien. */
-export function damask() {
-  const [c, x] = canvas(256);
-  x.fillStyle = '#6e1a22'; x.fillRect(0, 0, 256, 256);
-  const r = rng(3);
-  for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(0,0,0,${r() * 0.06})`; x.fillRect(r() * 256, r() * 256, 1, 2 + r() * 3); }
-  x.strokeStyle = 'rgba(30,4,8,0.28)'; x.fillStyle = 'rgba(30,4,8,0.16)'; x.lineWidth = 2;
-  const motif = (cx, cy) => {
-    x.beginPath(); x.moveTo(cx, cy - 46); x.bezierCurveTo(cx + 30, cy - 20, cx + 30, cy + 20, cx, cy + 46);
-    x.bezierCurveTo(cx - 30, cy + 20, cx - 30, cy - 20, cx, cy - 46); x.fill(); x.stroke();
-    x.beginPath(); x.arc(cx, cy, 9, 0, Math.PI * 2); x.stroke();
+/**
+ * Helles Fischgrätparkett. Die Kachel wiederholt sich nahtlos
+ * (Kantenlänge = Vielfaches von 8 Stabbreiten).
+ */
+export function herringbone() {
+  const S = 1024, W = 32, L = 4 * W;
+  const [c, x] = canvas(S);
+  x.fillStyle = '#c9a877'; x.fillRect(0, 0, S, S);
+  const r = rng(12);
+  const plank = (px, py, pw, ph) => {
+    const l = 50 + r() * 8, sat = 42 + r() * 10, hue = 30 + r() * 5;
+    x.fillStyle = `hsl(${hue} ${sat}% ${l}%)`;
+    x.fillRect(px, py, pw, ph);
+    x.globalAlpha = 0.07;
+    const horiz = pw > ph;
+    for (let gI = 0; gI < 4; gI++) {
+      x.strokeStyle = r() < 0.5 ? '#6b4a26' : '#fff3dd'; x.lineWidth = 1;
+      x.beginPath();
+      if (horiz) { const yy = py + r() * ph; x.moveTo(px, yy); x.lineTo(px + pw, yy + (r() - 0.5) * 3); }
+      else { const xx = px + r() * pw; x.moveTo(xx, py); x.lineTo(xx + (r() - 0.5) * 3, py + ph); }
+      x.stroke();
+    }
+    x.globalAlpha = 1;
+    x.strokeStyle = 'rgba(70,45,20,0.35)'; x.lineWidth = 1.2;
+    x.strokeRect(px + 0.5, py + 0.5, pw - 1, ph - 1);
   };
-  motif(64, 64); motif(192, 192); motif(192, -64); motif(-64, 192); motif(64, 320); motif(320, 64);
-  return c;
-}
-
-/** Grünlicher Marmor für den Sockel der Wände. */
-export function marble() {
-  const [c, x] = canvas(512);
-  x.fillStyle = '#5f6b5f'; x.fillRect(0, 0, 512, 512);
-  const r = rng(9);
-  for (let i = 0; i < 60; i++) {
-    x.strokeStyle = r() < 0.5 ? 'rgba(225,230,215,0.22)' : 'rgba(30,38,32,0.3)';
-    x.lineWidth = 0.6 + r() * 2.2;
-    x.beginPath(); let px = r() * 512, py = r() * 512; x.moveTo(px, py);
-    for (let s = 0; s < 14; s++) { px += (r() - 0.3) * 50; py += (r() - 0.5) * 40; x.lineTo(px, py); }
-    x.stroke();
-  }
-  return c;
-}
-
-/** Parkettboden mit Fischgrät-ähnlichem Stabmuster. */
-export function parquet() {
-  const [c, x] = canvas(1024);
-  const r = rng(7);
-  const bw = 32, bl = 128;
-  for (let gy = -1; gy < 1024 / bw + 1; gy++) {
-    for (let gx = -1; gx < 1024 / bl + 2; gx++) {
-      const off = (gy % 2) * (bl / 2);
-      const l = 34 + r() * 9, s = 38 + r() * 12, h = 26 + r() * 6;
-      x.fillStyle = `hsl(${h} ${s}% ${l}%)`;
-      x.fillRect(gx * bl + off, gy * bw, bl, bw);
-      x.globalAlpha = 0.1;
-      for (let g = 0; g < 5; g++) {
-        x.strokeStyle = r() < 0.5 ? '#2a170a' : '#e8c79c'; x.lineWidth = 1;
-        const yy = gy * bw + r() * bw;
-        x.beginPath(); x.moveTo(gx * bl + off, yy); x.lineTo(gx * bl + off + bl, yy + (r() - 0.5) * 4); x.stroke();
-      }
-      x.globalAlpha = 1;
-      x.strokeStyle = 'rgba(20,10,4,0.45)'; x.lineWidth = 1.5;
-      x.strokeRect(gx * bl + off, gy * bw, bl, bw);
+  // Treppenmuster aus liegenden und stehenden Stäben, versetzt wiederholt
+  for (let m = -12; m <= 12; m++) {
+    for (let i = -40; i <= 40; i++) {
+      const ox = i * W + m * L, oy = i * W - m * L;
+      if (ox > S + L || oy > S + L || ox < -2 * L || oy < -2 * L) continue;
+      plank(ox, oy, L, W);
+      plank(ox, oy + W, W, L);
     }
   }
-  return c;
-}
-
-/** Kassettendecke in Cremeweiß. */
-export function coffers() {
-  const [c, x] = canvas(256);
-  x.fillStyle = '#e9e1d1'; x.fillRect(0, 0, 256, 256);
-  x.fillStyle = '#d6ccb8'; x.fillRect(28, 28, 200, 200);
-  x.fillStyle = '#e2d9c6'; x.fillRect(44, 44, 168, 168);
-  x.strokeStyle = 'rgba(180,138,60,0.7)'; x.lineWidth = 3; x.strokeRect(44, 44, 168, 168);
-  x.fillStyle = 'rgba(180,138,60,0.75)'; x.beginPath(); x.arc(128, 128, 14, 0, Math.PI * 2); x.fill();
   return c;
 }
 

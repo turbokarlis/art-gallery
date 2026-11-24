@@ -6,10 +6,11 @@ const RADIUS = 0.4;
 const SPEED = 2.4;
 
 export class Player {
-  constructor(camera, solids) {
+  constructor(camera, solids, wallGap = 0) {
+    this.wallGap = wallGap; // Abstand der Absperrung von der Wand
     this.camera = camera;
     this.solids = solids;
-    this.x = -4.2; this.z = 3.2; this.y = EYE;
+    this.x = -4.2; this.z = 2.9; this.y = EYE;
     this.yaw = Math.atan2(-0.55, 0.83); this.pitch = 0;
     this.keys = {};
     this.walkTo = null;
@@ -39,7 +40,7 @@ export class Player {
   }
 
   collide() {
-    const hw = ROOM.w / 2 - RADIUS, hd = ROOM.d / 2 - RADIUS;
+    const hw = ROOM.w / 2 - this.wallGap - RADIUS, hd = ROOM.d / 2 - this.wallGap - RADIUS;
     for (const s of this.solids) {
       const cx = Math.max(s.x - s.hx, Math.min(s.x + s.hx, this.x));
       const cz = Math.max(s.z - s.hz, Math.min(s.z + s.hz, this.z));

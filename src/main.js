@@ -27,13 +27,13 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x1a1416);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.35;
+scene.environmentIntensity = 0.5;
 
 const camera = new THREE.PerspectiveCamera(66, 1, 0.05, 100);
 camera.rotation.order = 'YXZ';
 
 const room = buildRoom(scene, renderer);
-const player = new Player(camera, room.solids);
+const player = new Player(camera, room.solids, room.wallGap);
 
 // ---------- Kunstwerke aufhängen ----------
 /** @type {Map<string, {art: any, slot: any, w: number, h: number}>} */

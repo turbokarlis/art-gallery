@@ -31,7 +31,7 @@ Die Beispielbilder in `src/samples/` werden mit `python3 scripts/make_samples.py
 ## Aufbau
 
 - `src/main.js`: Startet alles, Maus/Touch/Tastatur, Betrachtungsmodus
-- `src/room.js`: Der Saal (Wände, Boden, Decke, Licht, Bank, Hängeplätze)
+- `src/room.js`: Der Saal (glatte Wände, Sockel, Absperrung, Gesims, Kassettendecke, Durchgang, Sofas, Hängeplätze)
 - `src/artworks.js`: Bild mit Goldrahmen, Schild und Spot aufhängen
 - `src/player.js`: Gehen, Kollision, weiches Hingleiten
 - `src/textures.js`: Prozedurale Texturen und das Schild
