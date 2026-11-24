@@ -21,6 +21,7 @@ export const WALL_COLORS = {
 const DADO = 0.85;      // Höhe des dunklen Sockels
 export const CORNICE = 5.4; // Unterkante des Gesimses (dort hängt die Bilderschiene)
 const RAIL_GAP = 0.6;   // Abstand der Absperrung von der Wand
+const DOOR_CASING = 0.22;  // Breite der Türpilaster
 const DOOR = { w: 1.8, h: 3.7, depth: 1.0 };
 /** Stromschiene für die Bilderstrahler: Höhe und Abstand von der Wand. */
 export const TRACK = { y: 5.2, gap: 1.35 };
@@ -60,6 +61,10 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
   const coveMat = new THREE.MeshStandardMaterial({ color: 0xece3d1, roughness: 0.88, side: THREE.DoubleSide });
   const trackMat = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.45, metalness: 0.6 });
   const ventMat = new THREE.MeshStandardMaterial({ map: toTexture(ventGrille(), renderer), color: 0xb09a72, roughness: 0.45, metalness: 0.7 });
+
+  const floorTex = toTexture(herringbone(), renderer, [w / 3, d / 3]);
+  floorTex.center.set(0.5, 0.5);
+  floorTex.rotation = Math.PI / 4;
 
   // ---------- Wände ----------
   const walls = [
@@ -102,7 +107,7 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
     g.add(surface); blockers.push(surface);
 
     // Abschnitte entlang der Wand (ohne Türbereich)
-    const doorEdge = 0.42;
+    const doorEdge = DOOR_CASING;   // Sockel läuft bis an den Türrahmen
     const spans = hasDoor
       ? [[-L / 2, wall.door - DOOR.w / 2 - doorEdge, 'corner', 'door'], [wall.door + DOOR.w / 2 + doorEdge, L / 2, 'door', 'corner']]
       : [[-L / 2, L / 2, 'corner', 'corner']];
@@ -183,15 +188,12 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
       g.add(rod, cup);
     }
 
-    if (hasDoor) buildDoor(g, wall.door, { darkWood, gold, wallMat, renderer });
+    if (hasDoor) buildDoor(g, wall.door, { darkWood, gold, moulding, wallMat, floorTex, renderer });
 
     scene.add(g);
   }
 
   // ---------- Boden ----------
-  const floorTex = toTexture(herringbone(), renderer, [w / 3, d / 3]);
-  floorTex.center.set(0.5, 0.5);
-  floorTex.rotation = Math.PI / 4;
   const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.26, envMapIntensity: 1.4 });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorMat);
   floor.rotation.x = -Math.PI / 2;
@@ -289,18 +291,49 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
 }
 
 /** Durchgang mit dunklem Holzrahmen und Giebel; dahinter der Anfang des nächsten Saals. */
-function buildDoor(g, offset, { darkWood, gold, wallMat, renderer }) {
+function buildDoor(g, offset, { darkWood, gold, moulding, wallMat, floorTex, renderer }) {
   const { w: dw, h: dh } = DOOR;
-  const fw = 0.22, depth = 0.16;
+  const fw = DOOR_CASING, depth = 0.16;
 
-  // Laibung (Wandstärke) in der Öffnung
-  const reveal = new THREE.MeshStandardMaterial({ color: 0xe9e0cf, roughness: 0.9 });
+  // Laibung: der Durchgang durch die dicke Wand ist mit dunklem Holz verkleidet, mit Füllungen wie im Sockel
   const dd = DOOR.depth;
-  put(g, rbox(0.02, dh, dd, reveal, 0.005), offset - dw / 2, dh / 2, -dd / 2);
-  put(g, rbox(0.02, dh, dd, reveal, 0.005), offset + dw / 2, dh / 2, -dd / 2);
-  put(g, rbox(dw, 0.02, dd, reveal, 0.005), offset, dh, -dd / 2);
-  const sill = new THREE.Mesh(new THREE.PlaneGeometry(dw, dd), new THREE.MeshStandardMaterial({ color: 0x8b8378, roughness: 0.35 }));
-  sill.rotation.x = -Math.PI / 2; sill.position.set(offset, 0.002, -dd / 2); g.add(sill);
+  const T = 0.05; // Stärke der Verkleidung
+  for (const side of [-1, 1]) {
+    const x = offset + side * (dw / 2 + T / 2);
+    put(g, rbox(T, dh, dd + 0.04, moulding, 0.006), x, dh / 2, -dd / 2);   // ragt vorne in den Pilaster, damit keine Fuge bleibt
+    // Füllungen zeigen in den Durchgang hinein
+    const face = x - side * (T / 2);
+    const panels = [[0.12, DADO - 0.04], [DADO + 0.12, dh - 0.12]];
+    for (const [y0, y1] of panels) {
+      const ph = y1 - y0;
+      const p = new THREE.Mesh(ringGeometry(dd - 0.2, ph, dd - 0.3, ph - 0.1, 0.016, 0.005), moulding);
+      p.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
+      p.position.set(face, (y0 + y1) / 2, -dd / 2);
+      g.add(p);
+    }
+    // Sockelleiste und Goldkante wie im Saal
+    put(g, rbox(0.03, 0.13, dd, darkWood, 0.008), face - side * 0.015, 0.065, -dd / 2);
+    put(g, rbox(0.016, 0.014, dd, gold, 0.005), face - side * 0.008, DADO + 0.045, -dd / 2);
+  }
+  // Sturz (Decke des Durchgangs) mit einer Kassette
+  put(g, rbox(dw + 2 * T, T, dd + 0.04, moulding, 0.006), offset, dh + T / 2, -dd / 2);
+  const soffit = new THREE.Mesh(ringGeometry(dw - 0.2, dd - 0.2, dw - 0.32, dd - 0.32, 0.016, 0.005), moulding);
+  soffit.rotation.x = Math.PI / 2;
+  soffit.position.set(offset, dh, -dd / 2);
+  g.add(soffit);
+
+  // Boden: Parkett läuft durch, an beiden Enden eine Schwelle aus hellem Stein
+  const revealTex = floorTex.clone();
+  revealTex.repeat.set(dw / 3, dd / 3);
+  const revealFloor = new THREE.Mesh(new THREE.PlaneGeometry(dw, dd), new THREE.MeshStandardMaterial({ map: revealTex, roughness: 0.26, envMapIntensity: 1.4 }));
+  revealFloor.rotation.x = -Math.PI / 2; revealFloor.position.set(offset, 0.002, -dd / 2); revealFloor.receiveShadow = true;
+  g.add(revealFloor);
+  const stone = new THREE.MeshStandardMaterial({ color: 0x8f8475, roughness: 0.3 });
+  for (const z of [-0.05, -dd + 0.05]) put(g, rbox(dw, 0.008, 0.09, stone, 0.003), offset, 0.004, z);
+
+  // Rahmen auf der Seite des nächsten Saals (schlicht)
+  for (const side of [-1, 1]) put(g, rbox(0.14, dh + 0.07, 0.05, darkWood, 0.01), offset + side * (dw / 2 + 0.07), (dh + 0.07) / 2, -dd - 0.025);
+  put(g, rbox(dw + 0.28, 0.14, 0.05, darkWood, 0.01), offset, dh + 0.07, -dd - 0.025);
 
   // Rahmen: Pilaster mit Profil, Gebälk, Giebel
   for (const side of [-1, 1]) {
@@ -341,7 +374,8 @@ function buildDoor(g, offset, { darkWood, gold, wallMat, renderer }) {
   const nextWall = new THREE.MeshStandardMaterial({
     color: WALL_COLORS.rot, roughness: 0.93, map: wallMat.map, normalMap: wallMat.normalMap, normalScale: wallMat.normalScale,
   });
-  const nf = new THREE.Mesh(new THREE.PlaneGeometry(NW, ND), new THREE.MeshStandardMaterial({ color: 0xc49a62, roughness: 0.3 }));
+  const nextTex = floorTex.clone(); nextTex.repeat.set(NW / 3, ND / 3);
+  const nf = new THREE.Mesh(new THREE.PlaneGeometry(NW, ND), new THREE.MeshStandardMaterial({ map: nextTex, roughness: 0.26, envMapIntensity: 1.4 }));
   nf.rotation.x = -Math.PI / 2; nf.position.set(0, 0.001, -ND / 2);
   nr.add(nf);
   const back = new THREE.Mesh(new THREE.PlaneGeometry(NW, NH), nextWall); back.position.set(0, NH / 2, -ND); nr.add(back);
