@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { plaque, toTexture } from './textures.js';
 import { ringGeometry } from './shapes.js';
+import { TRACK, CORNICE } from './room.js';
 
 export const HANG_HEIGHT = 2.1;   // Bildmitte über dem Boden (m)
 const MAX_H = 1.7;
@@ -10,6 +11,26 @@ const PLAQUE_Y = 1.35;
 
 const loader = new THREE.TextureLoader();
 let goldMat;
+const wireMat = new THREE.MeshStandardMaterial({ color: 0x8a8780, roughness: 0.35, metalness: 1 });
+const lampBody = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.45, metalness: 0.6 });
+const lampLens = new THREE.MeshBasicMaterial({ color: 0xfff3dc });
+
+/** Strahler: Zylinder mit Kühlrippen und leuchtender Linse; die Linse zeigt entlang +z. */
+function buildSpotFixture() {
+  const f = new THREE.Group();
+  const body = new THREE.Group();
+  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.2, 20), lampBody);
+  can.rotation.x = Math.PI / 2; // Achse entlang z
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.044, 20), lampLens);
+  lens.position.z = 0.101; // vorne (Object3D.lookAt dreht +z zum Ziel)
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.006, 8, 24), lampBody);
+  ring.position.z = 0.1;
+  const fins = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.04, 20), lampBody);
+  fins.rotation.x = Math.PI / 2; fins.position.z = -0.08;
+  body.add(can, lens, ring, fins);
+  f.add(body);
+  return f;
+}
 
 /**
  * @param {import('./data.js').Artwork} art
@@ -24,15 +45,15 @@ export async function hang(scene, renderer, art, slot, catLabel) {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const ar = tex.image.width / tex.image.height;
-  const maxW = Math.min(slot.maxW, 2.2);
+  const maxW = slot.maxW, maxH = slot.maxH || MAX_H;
   let w, h;
-  if (ar >= maxW / MAX_H) { w = maxW; h = w / ar; } else { h = MAX_H; w = h * ar; }
+  if (ar >= maxW / maxH) { w = maxW; h = w / ar; } else { h = maxH; w = h * ar; }
 
   const g = new THREE.Group();
   g.position.set(slot.x, 0, slot.z);
   g.rotation.y = Math.atan2(slot.nx, slot.nz);
 
-  const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
+  const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.75, clearcoat: 0.35, clearcoatRoughness: 0.4 }));
   pic.position.set(0, HANG_HEIGHT, 0.045);
 
   // Rahmen: drei gerundete Profile übereinander (außen flach, Mitte erhaben, innen feine Kante)
@@ -62,10 +83,35 @@ export async function hang(scene, renderer, art, slot, catLabel) {
 
   g.add(back, pic, frame, pl);
 
-  // Bilderspot von der Decke
-  const spot = new THREE.SpotLight(0xffdcae, 16, 0, 0.42, 1, 2);
-  spot.position.set(0, 5.2, 2.0);
-  spot.target.position.set(0, HANG_HEIGHT, 0);
+  // Zwei feine Drähte von der Bilderschiene unter dem Gesims zum Rahmen
+  const top = HANG_HEIGHT + h / 2 + FRAME;
+  for (const sx of [-1, 1]) {
+    const x0 = sx * Math.max(0.15, w / 2 - 0.35), x1 = sx * Math.max(0.1, w / 2 - 0.12);
+    const len = Math.hypot(x1 - x0, CORNICE - top);
+    const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.0025, 0.0025, len, 6), wireMat);
+    wire.position.set((x0 + x1) / 2, (CORNICE + top) / 2, 0.035);
+    wire.rotation.z = Math.atan2(x1 - x0, CORNICE - top);
+    const hook = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), goldMat);
+    hook.position.set(x0, CORNICE - 0.01, 0.035);
+    g.add(wire, hook);
+  }
+
+  // Museumsstrahler an der Stromschiene: das Licht kommt sichtbar aus der Leuchte
+  const lamp = buildSpotFixture();
+  const lampPos = new THREE.Vector3(0, TRACK.y - 0.16, TRACK.gap);
+  const aim = new THREE.Vector3(0, HANG_HEIGHT - h * 0.22, 0.05); // etwas unter die Mitte, damit die Wand darüber nicht hell wird
+  lamp.position.copy(lampPos);
+  lamp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), aim.clone().sub(lampPos).normalize());
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 10), lampBody);
+  stem.position.set(0, TRACK.y - 0.08, TRACK.gap);
+  const adapter = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.03, 0.05), lampBody);
+  adapter.position.set(0, TRACK.y - 0.01, TRACK.gap);
+  g.add(lamp, stem, adapter);
+  const reach = lampPos.distanceTo(aim);
+  const spread = Math.atan((Math.max(w * 0.5, h * 0.62) + FRAME) / reach) * 0.85;
+  const spot = new THREE.SpotLight(0xffdcae, 18, 0, Math.min(0.55, spread), 0.7, 2);
+  spot.position.copy(lampPos);
+  spot.target.position.copy(aim);
   g.add(spot, spot.target);
 
   scene.add(g);

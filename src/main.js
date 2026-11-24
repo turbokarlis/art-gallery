@@ -38,7 +38,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.5;
 
-const camera = new THREE.PerspectiveCamera(66, 1, 0.05, 100);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 100);
 camera.rotation.order = 'YXZ';
 
 const room = buildRoom(scene, renderer);
@@ -256,7 +256,7 @@ function resize() {
   const w = stage.clientWidth, h = stage.clientHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  camera.fov = w < h ? 78 : 66;
+  camera.fov = w < h ? 75 : 60;
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);

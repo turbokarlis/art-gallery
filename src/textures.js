@@ -31,7 +31,7 @@ export function herringbone() {
   x.fillStyle = '#c9a877'; x.fillRect(0, 0, S, S);
   const r = rng(12);
   const plank = (px, py, pw, ph) => {
-    const l = 50 + r() * 8, sat = 42 + r() * 10, hue = 30 + r() * 5;
+    const l = 46 + r() * 9, sat = 46 + r() * 10, hue = 29 + r() * 5;
     x.fillStyle = `hsl(${hue} ${sat}% ${l}%)`;
     x.fillRect(px, py, pw, ph);
     x.globalAlpha = 0.07;
@@ -197,4 +197,39 @@ export function fabricNormal() {
     h[j * S + i] = ((Math.floor(i / 4) + Math.floor(j / 4)) % 2 ? warp : weft) * 0.5 + r() * 0.25;
   }
   return normalFromHeight(h, S, 1.2);
+}
+
+/** Schrift auf einer Tafel (z. B. Saalname über der Tür). */
+export function textSign(text, { w = 512, h = 128, bg = '#241a13', fg = '#d8b56a', font = '600 64px Georgia, "Times New Roman", serif', spacing = 12 } = {}) {
+  const [c, x] = canvas(w, h);
+  x.fillStyle = bg; x.fillRect(0, 0, w, h);
+  x.fillStyle = fg; x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle';
+  if ('letterSpacing' in x) x.letterSpacing = spacing + 'px';
+  x.fillText(text, w / 2, h / 2 + 4);
+  return c;
+}
+
+/** Grünes Notausgang-Schild mit Pfeil. */
+export function exitSign() {
+  const [c, x] = canvas(512, 192);
+  x.fillStyle = '#0f7a3e'; x.fillRect(0, 0, 512, 192);
+  x.strokeStyle = '#ffffff'; x.lineWidth = 6; x.strokeRect(10, 10, 492, 172);
+  x.fillStyle = '#ffffff'; x.font = '700 56px system-ui, sans-serif'; x.textBaseline = 'middle';
+  x.fillText('AUSGANG', 40, 98);
+  x.beginPath(); x.moveTo(380, 70); x.lineTo(450, 96); x.lineTo(380, 122); x.closePath(); x.fill();
+  x.fillRect(340, 88, 50, 16);
+  return c;
+}
+
+/** Lüftungsgitter aus Messing (für den Sockel). */
+export function ventGrille() {
+  const [c, x] = canvas(256, 128);
+  x.fillStyle = '#7d6440'; x.fillRect(0, 0, 256, 128);
+  x.fillStyle = '#120d09';
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 5; j++) {
+    const cx = 16 + i * 20 + (j % 2) * 10, cy = 16 + j * 24;
+    x.beginPath(); x.moveTo(cx, cy - 9); x.lineTo(cx + 7, cy); x.lineTo(cx, cy + 9); x.lineTo(cx - 7, cy); x.closePath(); x.fill();
+  }
+  x.strokeStyle = '#a5874f'; x.lineWidth = 6; x.strokeRect(3, 3, 250, 122);
+  return c;
 }

@@ -5,10 +5,10 @@
 // Platzhalter, bis die eigenen Blender-Modelle fertig sind.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { herringbone, plaster, woodGrain, fabricNormal, toTexture, dataTexture } from './textures.js';
+import { herringbone, plaster, woodGrain, fabricNormal, toTexture, dataTexture, textSign, exitSign, ventGrille } from './textures.js';
 import { ringGeometry, turnedLeg } from './shapes.js';
 
-export const ROOM = { w: 14, d: 10, h: 6 };
+export const ROOM = { w: 14, d: 10, h: 7 };
 
 /** Wandfarben für spätere Raum-Vorlagen. */
 export const WALL_COLORS = {
@@ -19,9 +19,11 @@ export const WALL_COLORS = {
 };
 
 const DADO = 0.85;      // Höhe des dunklen Sockels
-const CORNICE = 4.55;   // Unterkante des Gesimses
+export const CORNICE = 5.4; // Unterkante des Gesimses (dort hängt die Bilderschiene)
 const RAIL_GAP = 0.6;   // Abstand der Absperrung von der Wand
-const DOOR = { w: 1.7, h: 3.3 };
+const DOOR = { w: 1.8, h: 3.7, depth: 1.0 };
+/** Stromschiene für die Bilderstrahler: Höhe und Abstand von der Wand. */
+export const TRACK = { y: 5.2, gap: 1.35 };
 
 /** Quader mit leicht abgerundeten Kanten. */
 function rbox(sx, sy, sz, mat, radius = 0.012) {
@@ -41,7 +43,7 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
   const plasterColor = toTexture(pl.color, renderer, [w / 3, h / 3]);
   const plasterNormal = dataTexture(pl.normal, renderer, [w / 1.5, h / 1.5]);
   const wallMat = new THREE.MeshStandardMaterial({
-    color: wallColor, map: plasterColor, normalMap: plasterNormal, normalScale: new THREE.Vector2(0.35, 0.35), roughness: 0.93,
+    color: wallColor, map: plasterColor, normalMap: plasterNormal, normalScale: new THREE.Vector2(0.35, 0.35), roughness: 0.93, vertexColors: true,
   });
 
   const woodTex = toTexture(woodGrain(), renderer, [1, 1]);
@@ -56,6 +58,8 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
   const cream = new THREE.MeshStandardMaterial({ color: 0xece3d1, roughness: 0.88 });
   const creamLight = new THREE.MeshStandardMaterial({ color: 0xf3ecdf, roughness: 0.9 });
   const coveMat = new THREE.MeshStandardMaterial({ color: 0xece3d1, roughness: 0.88, side: THREE.DoubleSide });
+  const trackMat = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.45, metalness: 0.6 });
+  const ventMat = new THREE.MeshStandardMaterial({ map: toTexture(ventGrille(), renderer), color: 0x9a8a70, roughness: 0.5, metalness: 0.5 });
 
   // ---------- Wände ----------
   const walls = [
@@ -85,6 +89,14 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
     // UVs in Raum-Einheiten, damit der Putz auf allen Wänden gleich groß wirkt
     const uv = sg.attributes.uv, pos = sg.attributes.position;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (pos.getX(i) + L / 2) / w, pos.getY(i) / h);
+    // Nach oben hin etwas dunkler (das Licht fällt von oben auf die Bilder, nicht auf die Wandkrone)
+    const cols = [];
+    for (let i = 0; i < pos.count; i++) {
+      const t = THREE.MathUtils.smoothstep(pos.getY(i), 2.2, h);
+      const v = 1 - 0.32 * t;
+      cols.push(v, v, v);
+    }
+    sg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     const surface = new THREE.Mesh(sg, wallMat);
     surface.receiveShadow = true;
     g.add(surface); blockers.push(surface);
@@ -149,7 +161,28 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
     put(g, rbox(L, 0.05, 0.3, gold, 0.02), 0, CORNICE + 1.0, 0.15);
     put(g, rbox(L, h - (CORNICE + 1.02), 0.34, cream), 0, (CORNICE + 1.02 + h) / 2, 0.17);
 
-    if (hasDoor) buildDoor(g, wall.door, { darkWood, gold, wallMat });
+    // Stromschiene für die Bilderstrahler, von der Decke abgehängt
+    const tl = L - 2 * TRACK.gap;
+    put(g, new THREE.Mesh(new THREE.BoxGeometry(tl, 0.035, 0.035), trackMat), 0, TRACK.y, TRACK.gap);
+    const hangers = Math.max(2, Math.round(tl / 3) + 1);
+    for (let i = 0; i < hangers; i++) {
+      const hx = -tl / 2 + 0.1 + (i / (hangers - 1)) * (tl - 0.2);
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, h - TRACK.y, 6), trackMat);
+      rod.position.set(hx, (h + TRACK.y) / 2, TRACK.gap);
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 12), trackMat);
+      cup.position.set(hx, h - 0.01, TRACK.gap);
+      g.add(rod, cup);
+    }
+
+    // Lüftungsgitter in den Sockel eingelassen (nur an den langen Wänden)
+    if (!hasDoor && L > 12) {
+      for (const vx of [-L / 2 + 1.6, L / 2 - 1.6]) {
+        const v = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.3), ventMat);
+        v.position.set(vx, 0.36, 0.052); g.add(v);
+      }
+    }
+
+    if (hasDoor) buildDoor(g, wall.door, { darkWood, gold, wallMat, renderer });
 
     scene.add(g);
   }
@@ -158,24 +191,49 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
   const floorTex = toTexture(herringbone(), renderer, [w / 3, d / 3]);
   floorTex.center.set(0.5, 0.5);
   floorTex.rotation = Math.PI / 4;
-  const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.38 });
+  const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.26, envMapIntensity: 1.4 });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
 
   // ---------- Decke: Kassetten mit gerundeten Balken, Oberlicht ----------
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(w, d), creamLight);
+  const SKY = { w: 5.6, d: 3.6, rise: 0.9 };
+  const cs = new THREE.Shape();
+  cs.moveTo(-w / 2, -d / 2); cs.lineTo(w / 2, -d / 2); cs.lineTo(w / 2, d / 2); cs.lineTo(-w / 2, d / 2); cs.closePath();
+  const ch = new THREE.Path();
+  ch.moveTo(-SKY.w / 2, -SKY.d / 2); ch.lineTo(-SKY.w / 2, SKY.d / 2); ch.lineTo(SKY.w / 2, SKY.d / 2); ch.lineTo(SKY.w / 2, -SKY.d / 2); ch.closePath();
+  cs.holes.push(ch);
+  const ceil = new THREE.Mesh(new THREE.ShapeGeometry(cs), creamLight);
   ceil.rotation.x = Math.PI / 2; ceil.position.y = h;
   scene.add(ceil);
+  // Lichtschacht mit hellen Seiten, oben Milchglas mit Sprossen
+  for (const [sx, sz, sw, sd, ry] of [[0, -SKY.d / 2, SKY.w, 0, 0], [0, SKY.d / 2, SKY.w, 0, Math.PI], [-SKY.w / 2, 0, SKY.d, 0, Math.PI / 2], [SKY.w / 2, 0, SKY.d, 0, -Math.PI / 2]]) {
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(sw, SKY.rise), new THREE.MeshStandardMaterial({ color: 0xf6efe2, roughness: 0.9, emissive: 0x2a251c }));
+    side.position.set(sx, h + SKY.rise / 2, sz); side.rotation.y = ry;
+    scene.add(side);
+  }
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(SKY.w, SKY.d), new THREE.MeshBasicMaterial({ color: 0xfff8ec }));
+  glass.rotation.x = Math.PI / 2; glass.position.y = h + SKY.rise;
+  scene.add(glass);
+  const mullion = new THREE.MeshStandardMaterial({ color: 0x5a4a36, roughness: 0.5, metalness: 0.4 });
+  for (let x = -SKY.w / 2 + 0.7; x < SKY.w / 2 - 0.1; x += 0.7) put(scene, new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, SKY.d), mullion), x, h + SKY.rise - 0.03, 0);
+  for (let z = -SKY.d / 2 + 0.6; z < SKY.d / 2 - 0.1; z += 0.6) put(scene, new THREE.Mesh(new THREE.BoxGeometry(SKY.w, 0.05, 0.03), mullion), 0, h + SKY.rise - 0.03, z);
+  // Rahmen um die Öffnung
+  for (const [fx, fz, fw, fd] of [[0, -SKY.d / 2 - 0.08, SKY.w + 0.32, 0.16], [0, SKY.d / 2 + 0.08, SKY.w + 0.32, 0.16], [-SKY.w / 2 - 0.08, 0, 0.16, SKY.d], [SKY.w / 2 + 0.08, 0, 0.16, SKY.d]]) {
+    put(scene, rbox(fw, 0.22, fd, gold, 0.04), fx, h - 0.11, fz);
+  }
+  // Weiches Licht aus dem Oberlicht in den Raum
   const beamY = h - 0.1;
+  // Balken laufen nur außerhalb des Oberlichts
+  const beamZ = (x0, x1, z) => { const len = x1 - x0; put(scene, rbox(len, 0.2, 0.24, cream, 0.04), (x0 + x1) / 2, beamY, z); put(scene, rbox(len, 0.015, 0.05, gold, 0.006), (x0 + x1) / 2, beamY - 0.103, z); };
+  const beamX = (z0, z1, x) => { const len = z1 - z0; put(scene, rbox(0.24, 0.2, len, cream, 0.04), x, beamY, (z0 + z1) / 2); put(scene, rbox(0.05, 0.015, len, gold, 0.006), x, beamY - 0.103, (z0 + z1) / 2); };
+  const ex = SKY.w / 2 + 0.16, ez = SKY.d / 2 + 0.16;
   for (let x = -w / 2 + 2; x < w / 2 - 0.1; x += 2) {
-    put(scene, rbox(0.24, 0.2, d - 0.68, cream, 0.04), x, beamY, 0);
-    put(scene, rbox(0.05, 0.015, d - 0.7, gold, 0.006), x, beamY - 0.103, 0);
+    if (Math.abs(x) < ex) { beamX(-d / 2 + 0.34, -ez, x); beamX(ez, d / 2 - 0.34, x); } else beamX(-d / 2 + 0.34, d / 2 - 0.34, x);
   }
   for (let z = -d / 2 + 2; z < d / 2 - 0.1; z += 2) {
-    put(scene, rbox(w - 0.68, 0.2, 0.24, cream, 0.04), 0, beamY, z);
-    put(scene, rbox(w - 0.7, 0.015, 0.05, gold, 0.006), 0, beamY - 0.103, z);
+    if (Math.abs(z) < ez) { beamZ(-w / 2 + 0.34, -ex, z); beamZ(ex, w / 2 - 0.34, z); } else beamZ(-w / 2 + 0.34, w / 2 - 0.34, z);
   }
   // Rosetten in den Kassetten
   for (let x = -w / 2 + 1; x < w / 2; x += 2) for (let z = -d / 2 + 1; z < d / 2; z += 2) {
@@ -184,13 +242,6 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
     ros.rotation.x = Math.PI; ros.position.set(x, h - 0.005, z);
     scene.add(ros);
   }
-  const sky = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 3.6), new THREE.MeshBasicMaterial({ color: 0xfff6e8 }));
-  sky.rotation.x = Math.PI / 2; sky.position.y = h - 0.21;
-  scene.add(sky);
-  for (const [fx, fz, fw, fd] of [[0, -1.86, 5.96, 0.14], [0, 1.86, 5.96, 0.14], [-2.91, 0, 0.14, 3.6], [2.91, 0, 0.14, 3.6]]) {
-    put(scene, rbox(fw, 0.26, fd, gold, 0.03), fx, h - 0.2, fz);
-  }
-
   // ---------- Licht ----------
   // Grundhelligkeit (das Oberlicht streut im ganzen Raum)
   scene.add(new THREE.HemisphereLight(0xfff3e2, 0x4a3828, 0.6));
@@ -211,12 +262,26 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
   blockers.push(...center.blockers);
   solids.push({ x: 0, z: 0, hx: 1.8, hz: 1.4 });
 
+  // Rauchmelder an der Decke
+  const detector = new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.6 });
+  for (const [sx, sz] of [[-5, -3], [5, 3]]) {
+    const det = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.04, 20), detector);
+    det.position.set(sx, h - 0.02, sz); scene.add(det);
+  }
+
+  // Aufsichtsstuhl in einer Ecke
+  const chair = buildChair(wood(0.5));
+  chair.position.set(-w / 2 + 1.15, 0, d / 2 - 1.15);
+  chair.rotation.y = Math.PI * 0.75;
+  scene.add(chair);
+  solids.push({ x: -w / 2 + 1.15, z: d / 2 - 1.15, hx: 0.3, hz: 0.3 });
+
   // ---------- Hängeplätze für Bilder, im Uhrzeigersinn ----------
   const slots = [];
   const long = [-4.5, 0, 4.5];
-  long.forEach((x) => slots.push({ x, z: -d / 2, nx: 0, nz: 1, maxW: 2.4 }));
+  long.forEach((x) => slots.push({ x, z: -d / 2, nx: 0, nz: 1, maxW: x === 0 ? 2.7 : 2.2, maxH: x === 0 ? 2.3 : 1.6 }));
   [-3.3, 3.3].forEach((z) => slots.push({ x: w / 2, z, nx: -1, nz: 0, maxW: 1.7 }));
-  [...long].reverse().forEach((x) => slots.push({ x, z: d / 2, nx: 0, nz: -1, maxW: 2.4 }));
+  [...long].reverse().forEach((x) => slots.push({ x, z: d / 2, nx: 0, nz: -1, maxW: x === 0 ? 2.7 : 2.2, maxH: x === 0 ? 2.3 : 1.6 }));
   [2.5, -2.5].forEach((z) => slots.push({ x: -w / 2, z, nx: 1, nz: 0, maxW: 2.2 }));
 
   // Was hoch oben unter der Decke hängt, wirft keine Schatten (sonst läge ein Gitter auf dem Boden)
@@ -228,15 +293,18 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
 }
 
 /** Durchgang mit dunklem Holzrahmen und Giebel; dahinter der Anfang des nächsten Saals. */
-function buildDoor(g, offset, { darkWood, gold, wallMat }) {
+function buildDoor(g, offset, { darkWood, gold, wallMat, renderer }) {
   const { w: dw, h: dh } = DOOR;
   const fw = 0.22, depth = 0.16;
 
   // Laibung (Wandstärke) in der Öffnung
   const reveal = new THREE.MeshStandardMaterial({ color: 0xe9e0cf, roughness: 0.9 });
-  put(g, rbox(0.02, dh, 0.5, reveal, 0.005), offset - dw / 2, dh / 2, -0.25);
-  put(g, rbox(0.02, dh, 0.5, reveal, 0.005), offset + dw / 2, dh / 2, -0.25);
-  put(g, rbox(dw, 0.02, 0.5, reveal, 0.005), offset, dh, -0.25);
+  const dd = DOOR.depth;
+  put(g, rbox(0.02, dh, dd, reveal, 0.005), offset - dw / 2, dh / 2, -dd / 2);
+  put(g, rbox(0.02, dh, dd, reveal, 0.005), offset + dw / 2, dh / 2, -dd / 2);
+  put(g, rbox(dw, 0.02, dd, reveal, 0.005), offset, dh, -dd / 2);
+  const sill = new THREE.Mesh(new THREE.PlaneGeometry(dw, dd), new THREE.MeshStandardMaterial({ color: 0x8b8378, roughness: 0.35 }));
+  sill.rotation.x = -Math.PI / 2; sill.position.set(offset, 0.002, -dd / 2); g.add(sill);
 
   // Rahmen: Pilaster mit Profil, Gebälk, Giebel
   for (const side of [-1, 1]) {
@@ -262,14 +330,22 @@ function buildDoor(g, offset, { darkWood, gold, wallMat }) {
   pedGold.position.set(offset, dh + 0.54, 0.13);
   g.add(pedGold);
 
+  // Saalname auf dem Türsturz, Notausgang-Schild darüber
+  const nameSign = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.2), new THREE.MeshStandardMaterial({ map: toTexture(textSign('SAAL I'), renderer), roughness: 0.5 }));
+  nameSign.position.set(offset, dh + 0.16, depth + 0.032); g.add(nameSign);
+  const exit = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.19), new THREE.MeshBasicMaterial({ map: toTexture(exitSign(), renderer) }));
+  exit.position.set(offset, dh + 1.35, 0.03);
+  put(g, rbox(0.54, 0.23, 0.05, new THREE.MeshStandardMaterial({ color: 0xeeeeee, roughness: 0.5 }), 0.01), offset, dh + 1.35, 0.0);
+  g.add(exit);
+
   // Nächster Saal (Vorschau; wird in Schritt 6 begehbar). Hinter der Wand liegt lokal z < 0.
   const nr = new THREE.Group();
-  nr.position.set(offset, 0, -0.5);
+  nr.position.set(offset, 0, -DOOR.depth);
   const NW = 7, ND = 6, NH = 5.4;
   const nextWall = new THREE.MeshStandardMaterial({
     color: WALL_COLORS.rot, roughness: 0.93, map: wallMat.map, normalMap: wallMat.normalMap, normalScale: wallMat.normalScale,
   });
-  const nf = new THREE.Mesh(new THREE.PlaneGeometry(NW, ND), new THREE.MeshStandardMaterial({ color: 0xc9a473, roughness: 0.45 }));
+  const nf = new THREE.Mesh(new THREE.PlaneGeometry(NW, ND), new THREE.MeshStandardMaterial({ color: 0xc49a62, roughness: 0.3 }));
   nf.rotation.x = -Math.PI / 2; nf.position.set(0, 0.001, -ND / 2);
   nr.add(nf);
   const back = new THREE.Mesh(new THREE.PlaneGeometry(NW, NH), nextWall); back.position.set(0, NH / 2, -ND); nr.add(back);
@@ -286,7 +362,8 @@ function buildDoor(g, offset, { darkWood, gold, wallMat }) {
   fr.position.set(0, 2.3, -ND + 0.01); nr.add(fr);
   const cv = new THREE.Mesh(new THREE.PlaneGeometry(1.97, 1.42), new THREE.MeshStandardMaterial({ color: 0x5b4a3a, roughness: 0.85 }));
   cv.position.set(0, 2.3, -ND + 0.02); nr.add(cv);
-  const glow = new THREE.PointLight(0xfff0da, 14, 9, 2);
+  const glow = new THREE.PointLight(0xfff0da, 40, 12, 2);
+  const glow2 = new THREE.PointLight(0xffe6c4, 18, 8, 2); glow2.position.set(0, 3.5, -1.2); nr.add(glow2);
   glow.position.set(0, 4.6, -ND / 2); nr.add(glow);
   g.add(nr);
 }
@@ -348,4 +425,18 @@ function buildBenches({ darkWood, moulding, gold, renderer }) {
     blockers.push(seatL, seatR, backrest);
   }
   return { group, blockers };
+}
+
+/** Einfacher Holzstuhl mit rotem Polster (für die Aufsicht). */
+function buildChair(woodMat) {
+  const c = new THREE.Group();
+  const velvet = new THREE.MeshStandardMaterial({ color: 0x7a2630, roughness: 0.95 });
+  put(c, rbox(0.46, 0.05, 0.44, woodMat, 0.015), 0, 0.45, 0);
+  put(c, rbox(0.42, 0.06, 0.4, velvet, 0.03), 0, 0.5, 0.01);
+  put(c, rbox(0.44, 0.5, 0.04, woodMat, 0.015), 0, 0.75, -0.2);
+  put(c, rbox(0.36, 0.34, 0.03, velvet, 0.02), 0, 0.76, -0.175);
+  for (const [lx, lz] of [[-0.2, -0.19], [0.2, -0.19], [-0.2, 0.19], [0.2, 0.19]]) {
+    put(c, rbox(0.04, 0.45, 0.04, woodMat, 0.01), lx, 0.225, lz);
+  }
+  return c;
 }
