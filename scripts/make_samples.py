@@ -93,10 +93,11 @@ def flow(w, h, r, p):
 KINDS = dict(hills=hills, fields=fields, orbits=orbits, rain=rain, grid=grid, blobs=blobs, flow=flow)
 SPECS = [("abendlicht", "hills", 11, 1.4, 1), ("drei-felder", "fields", 4, .78, 0), ("umlaufbahn", "orbits", 23, 1, 3),
          ("regen", "rain", 8, .75, 3), ("fliesen", "grid", 31, 1, 2), ("teich", "blobs", 17, 1.3, 4),
-         ("wind", "flow", 5, 1.4, 5), ("markt", "grid", 77, 1, 1)]
+         ("wind", "flow", 5, 1.4, 5), ("markt", "grid", 77, 1, 1),
+         ("sommerfest", "hills", 42, 1.45, 4, 1200)]
 
-for name, kind, seed, ar, pi in SPECS:
-    r = random.Random(seed); H = 760; W = round(H * ar)
+for name, kind, seed, ar, pi, *size in SPECS:
+    r = random.Random(seed); H = size[0] if size else 760; W = round(H * ar)
     im = KINDS[kind](W, H, r, PALS[pi]).convert("RGB")
     im.save(OUT / f"{name}.jpg", quality=82, optimize=True)
     print(name, im.size)

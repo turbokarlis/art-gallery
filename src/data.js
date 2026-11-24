@@ -8,6 +8,7 @@ import fliesen from './samples/fliesen.jpg';
 import teich from './samples/teich.jpg';
 import wind from './samples/wind.jpg';
 import markt from './samples/markt.jpg';
+import sommerfest from './samples/sommerfest.jpg';
 
 /**
  * Ein Kunstwerk.
@@ -42,4 +43,6 @@ export const ARTWORKS = [
     description: 'Jede Linie folgt der Richtung, in die der Wind an einem Oktobertag geweht hat.' },
   { id: 'markt', title: 'Markt am Samstag', initials: 'T. G.', year: '2026', medium: 'Acryl auf Karton', size: '40 × 40 cm', klasse: '4A', image: markt, example: true,
     description: 'Die Farben der Obststände, vereinfacht zu Flächen.' },
+  { id: 'sommerfest', title: 'Sommerfest im Hof', initials: 'K. S.', year: '2026', medium: 'Acryl auf Leinwand (Gemeinschaftsarbeit)', size: '200 × 140 cm', klasse: '7A', image: sommerfest, example: true,
+    description: 'Ein großes Gemeinschaftsbild der ganzen Klasse. Jede und jeder hat einen Streifen der Landschaft gemalt.' },
 ];

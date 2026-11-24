@@ -49,12 +49,14 @@ export async function hang(scene, renderer, art, slot, catLabel) {
   let w, h;
   if (ar >= maxW / maxH) { w = maxW; h = w / ar; } else { h = maxH; w = h * ar; }
 
+  // Große Bilder etwas höher hängen, damit sie nicht in den Holzsockel reichen
+  const cy = centerHeight(h);
   const g = new THREE.Group();
   g.position.set(slot.x, 0, slot.z);
   g.rotation.y = Math.atan2(slot.nx, slot.nz);
 
   const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.75, clearcoat: 0.35, clearcoatRoughness: 0.4 }));
-  pic.position.set(0, HANG_HEIGHT, 0.045);
+  pic.position.set(0, cy, 0.045);
 
   // Rahmen: drei gerundete Profile übereinander (außen flach, Mitte erhaben, innen feine Kante)
   const frame = new THREE.Group();
@@ -66,12 +68,12 @@ export async function hang(scene, renderer, art, slot, catLabel) {
   ];
   for (const [ow, oh, iw, ih, dep, bev] of rings) {
     const m = new THREE.Mesh(ringGeometry(ow, oh, iw, ih, dep, bev), goldMat);
-    m.position.set(0, HANG_HEIGHT, 0.001);
+    m.position.set(0, cy, 0.001);
     m.castShadow = true;
     frame.add(m);
   }
   const back = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.02, h + 0.02), new THREE.MeshBasicMaterial({ color: 0x1a1410 }));
-  back.position.set(0, HANG_HEIGHT, 0.03);
+  back.position.set(0, cy, 0.03);
 
   const ptex = toTexture(plaque(art, catLabel), renderer);
   const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.175), new THREE.MeshStandardMaterial({ map: ptex, roughness: 0.6 }));
@@ -84,7 +86,7 @@ export async function hang(scene, renderer, art, slot, catLabel) {
   g.add(back, pic, frame, pl);
 
   // Zwei feine Drähte von der Bilderschiene unter dem Gesims zum Rahmen
-  const top = HANG_HEIGHT + h / 2 + FRAME;
+  const top = cy + h / 2 + FRAME;
   for (const sx of [-1, 1]) {
     const x0 = sx * Math.max(0.15, w / 2 - 0.35), x1 = sx * Math.max(0.1, w / 2 - 0.12);
     const len = Math.hypot(x1 - x0, CORNICE - top);
@@ -99,7 +101,7 @@ export async function hang(scene, renderer, art, slot, catLabel) {
   // Museumsstrahler an der Stromschiene: das Licht kommt sichtbar aus der Leuchte
   const lamp = buildSpotFixture();
   const lampPos = new THREE.Vector3(0, TRACK.y - 0.16, TRACK.gap);
-  const aim = new THREE.Vector3(0, HANG_HEIGHT - h * 0.22, 0.05); // etwas unter die Mitte, damit die Wand darüber nicht hell wird
+  const aim = new THREE.Vector3(0, cy - h * 0.22, 0.05); // etwas unter die Mitte, damit die Wand darüber nicht hell wird
   lamp.position.copy(lampPos);
   lamp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), aim.clone().sub(lampPos).normalize());
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 10), lampBody);
@@ -121,15 +123,19 @@ export async function hang(scene, renderer, art, slot, catLabel) {
   pl.userData.artId = art.id; pl.userData.kind = 'info';
   pickables.push(pl);
 
-  return { group: g, pickables, w, h };
+  return { group: g, pickables, w, h, cy };
 }
 
 /** Standpunkt, von dem aus das Bild groß und mittig zu sehen ist. */
+export function centerHeight(h) {
+  return Math.max(HANG_HEIGHT, 1.12 + FRAME + h / 2);
+}
+
 export function viewPose(slot, w, h, camera) {
   const vf = THREE.MathUtils.degToRad(camera.fov);
   const hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
   const fillV = (h + FRAME * 2) / 0.78 / 2 / Math.tan(vf / 2);
   const fillH = (w + FRAME * 2) / 0.82 / 2 / Math.tan(hf / 2);
   const dist = Math.max(0.9, fillV, fillH) + 0.045;
-  return { x: slot.x + slot.nx * dist, z: slot.z + slot.nz * dist, y: HANG_HEIGHT, yaw: Math.atan2(slot.nx, slot.nz), pitch: 0 };
+  return { x: slot.x + slot.nx * dist, z: slot.z + slot.nz * dist, y: centerHeight(h), yaw: Math.atan2(slot.nx, slot.nz), pitch: 0 };
 }

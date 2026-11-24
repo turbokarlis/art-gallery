@@ -5,7 +5,7 @@
 // Platzhalter, bis die eigenen Blender-Modelle fertig sind.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { herringbone, plaster, woodGrain, fabricNormal, toTexture, dataTexture, textSign, exitSign } from './textures.js';
+import { herringbone, plaster, woodGrain, fabricNormal, toTexture, dataTexture, textSign, exitSign, ventGrille } from './textures.js';
 import { ringGeometry, turnedLeg } from './shapes.js';
 
 export const ROOM = { w: 14, d: 10, h: 7 };
@@ -59,6 +59,7 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
   const creamLight = new THREE.MeshStandardMaterial({ color: 0xf3ecdf, roughness: 0.9 });
   const coveMat = new THREE.MeshStandardMaterial({ color: 0xece3d1, roughness: 0.88, side: THREE.DoubleSide });
   const trackMat = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.45, metalness: 0.6 });
+  const ventMat = new THREE.MeshStandardMaterial({ map: toTexture(ventGrille(), renderer), color: 0xb09a72, roughness: 0.45, metalness: 0.7 });
 
   // ---------- Wände ----------
   const walls = [
@@ -142,6 +143,15 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
       rail.rotation.z = Math.PI / 2;
       rail.position.set((ra + rb) / 2, 0.8, RAIL_GAP); rail.castShadow = true;
       g.add(rail);
+
+      // Lüftungsgitter: mittig in je einer Sockelfüllung, möglichst weit weg von den Pfosten
+      if (!hasDoor && len > 12) {
+        const postX = Array.from({ length: posts }, (_, i) => ra + (i / (posts - 1)) * rlen);
+        const centers = Array.from({ length: panels }, (_, i) => a + pw * (i + 0.5));
+        const gap = (cx) => Math.min(...postX.map((px) => Math.abs(px - cx)));
+        const left = centers.filter((cx) => cx < -1).sort((p, q) => gap(q) - gap(p))[0];
+        for (const vx of [left, -left]) g.add(buildVent(vx, DADO / 2 + 0.02, ventMat, brass));
+      }
     }
 
     // Gesims: dunkler Holzfries mit gerundeten Goldprofilen, darüber eine helle Hohlkehle
@@ -267,7 +277,8 @@ export function buildRoom(scene, renderer, { wallColor = WALL_COLORS.gruen } = {
   long.forEach((x) => slots.push({ x, z: -d / 2, nx: 0, nz: 1, maxW: x === 0 ? 2.7 : 2.2, maxH: x === 0 ? 2.3 : 1.6 }));
   [-3.3, 3.3].forEach((z) => slots.push({ x: w / 2, z, nx: -1, nz: 0, maxW: 1.7 }));
   [...long].reverse().forEach((x) => slots.push({ x, z: d / 2, nx: 0, nz: -1, maxW: x === 0 ? 2.7 : 2.2, maxH: x === 0 ? 2.3 : 1.6 }));
-  [2.5, -2.5].forEach((z) => slots.push({ x: -w / 2, z, nx: 1, nz: 0, maxW: 2.2 }));
+  // Stirnwand: ein großes Bild in der Mitte
+  slots.push({ x: -w / 2, z: 0, nx: 1, nz: 0, maxW: 4.2, maxH: 2.9 });
 
   // Was hoch oben unter der Decke hängt, wirft keine Schatten (sonst läge ein Gitter auf dem Boden)
   scene.updateMatrixWorld(true);
@@ -410,4 +421,20 @@ function buildBenches({ darkWood, moulding, gold, renderer }) {
     blockers.push(seatL, seatR, backrest);
   }
   return { group, blockers };
+}
+
+/** Messing-Lüftungsgitter, bündig in eine Sockelfüllung eingesetzt (Vorderseite des Sockels bei z = 0.05). */
+function buildVent(x, y, ventMat, brass) {
+  const v = new THREE.Group();
+  const W = 0.62, H = 0.28;
+  const frame = new THREE.Mesh(ringGeometry(W + 0.05, H + 0.05, W, H, 0.012, 0.004), brass);
+  frame.position.set(0, 0, 0.05);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ color: 0x0c0907 }));
+  back.position.set(0, 0, 0.051);
+  const grille = new THREE.Mesh(new THREE.PlaneGeometry(W, H), ventMat);
+  grille.position.set(0, 0, 0.056);
+  grille.material.transparent = false;
+  v.add(back, grille, frame);
+  v.position.set(x, y, 0);
+  return v;
 }

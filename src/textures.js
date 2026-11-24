@@ -220,3 +220,16 @@ export function exitSign() {
   x.fillRect(340, 88, 50, 16);
   return c;
 }
+
+/** Lüftungsgitter aus Messing (Rautenmuster). */
+export function ventGrille() {
+  const [c, x] = canvas(256, 116);
+  x.fillStyle = '#7d6440'; x.fillRect(0, 0, 256, 116);
+  x.fillStyle = '#120d09';
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 5; j++) {
+    const cx = 18 + i * 20 + (j % 2) * 10, cy = 14 + j * 22;
+    if (cx > 240) continue;
+    x.beginPath(); x.moveTo(cx, cy - 8); x.lineTo(cx + 7, cy); x.lineTo(cx, cy + 8); x.lineTo(cx - 7, cy); x.closePath(); x.fill();
+  }
+  return c;
+}
