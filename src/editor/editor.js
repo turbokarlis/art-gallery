@@ -50,6 +50,26 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* egal */ } },
 };
 
+
+// Schlichte Linien-Symbole im Stil der Systemsymbole (eigene Zeichnungen)
+const ICONS = {
+  rooms: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
+  works: 'M4 5h16v14H4zM4 15l4.5-4.5 4 4 2.5-2.5 5 5M15.5 9.5a1.5 1.5 0 1 0 0-.01',
+  hang: 'M12 3v3M7 6h10l-5-3zM5 9h14v11H5zM8 12h8v5H8z',
+  view: 'M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  undo: 'M9 7H4V2M4.5 7A8.5 8.5 0 1 1 6 18',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.3 2.4c-.5.2-.8.7-.8 1.2v.9M12 17v.01',
+  upload: 'M12 16V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
+  play: 'M8 5.5v13l10.5-6.5z',
+  logout: 'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l4-4-4-4M14 12H4',
+  check: 'M5 12.5l4.5 4.5L19 7',
+};
+function icon(name, size = 18) {
+  return sv('svg', { class: 'ed-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, sv('path', { d: ICONS[name] }));
+}
+const STEP_ICONS = { 1: 'rooms', 2: 'works', 3: 'hang', 4: 'view' };
+const STEP_SHORT = { 1: 'Räume', 2: 'Werke', 3: 'Aufhängen', 4: 'Ansehen' };
+
 /** "Lena Maier" -> "L. M." (auf dem Schild stehen nur Initialen) */
 export function toInitials(s) {
   const words = (s || '').trim().split(/[\s.]+/).filter(Boolean);
@@ -83,16 +103,16 @@ export function startEditor(opts) {
 
   // ---------- Grundgerüst ----------
   const statusEl = h('span', { class: 'ed-status', 'aria-live': 'polite' });
-  const undoBtn = h('button', { class: 'ed-btn ed-quiet', onclick: undo, title: 'Letzte Änderung zurücknehmen (Strg+Z)' }, '↶ Rückgängig');
-  const helpBtn = h('button', { class: 'ed-btn ed-quiet', onclick: () => showWelcome() }, '? Hilfe');
-  const logoutBtn = opts.mode === 'online' ? h('button', { class: 'ed-btn ed-quiet', onclick: () => opts.onLogout?.() }, 'Abmelden') : null;
+  const undoBtn = h('button', { class: 'ed-tool', onclick: undo, title: 'Rückgängig (Strg+Z)', 'aria-label': 'Rückgängig' }, icon('undo'));
+  const helpBtn = h('button', { class: 'ed-tool', onclick: () => showWelcome(), title: 'Hilfe', 'aria-label': 'Hilfe' }, icon('help'));
+  const logoutBtn = opts.mode === 'online' ? h('button', { class: 'ed-tool', onclick: () => opts.onLogout?.(), title: 'Abmelden', 'aria-label': 'Abmelden' }, icon('logout')) : null;
   const stepper = h('nav', { class: 'ed-steps', 'aria-label': 'Schritte' });
   const stage = h('main', { class: 'ed-stage' });
   const toastEl = h('div', { class: 'ed-toast', role: 'status', 'aria-live': 'polite' });
 
   document.body.append(
     h('header', { class: 'ed-top' },
-      h('div', { class: 'ed-brand' }, h('span', { class: 'ed-eyebrow' }, 'Virtuelles Museum'), h('span', { class: 'ed-name' }, 'Verwaltung')),
+      h('div', { class: 'ed-brand' }, h('span', { class: 'ed-name' }, 'Museum'), h('span', { class: 'ed-eyebrow' }, 'Schülerkunst')),
       stepper,
       h('div', { class: 'ed-topactions' }, statusEl, undoBtn, helpBtn, logoutBtn)),
     h('div', { class: 'ed-banner' },
@@ -220,13 +240,13 @@ export function startEditor(opts) {
       4: 'Rundgang',
     };
     stepper.replaceChildren(...STEPS.map((s) => h('button', {
-      class: 'ed-step' + (s.id === step ? ' on' : ''), 'aria-current': s.id === step ? 'step' : null,
+      class: 'ed-step' + (s.id === step ? ' on' : ''), 'aria-current': s.id === step ? 'step' : null, title: `${s.label} · ${counts[s.id]}`,
       onclick: () => goStep(s.id),
-    }, h('span', { class: 'ed-step-n' }, s.id), h('span', { class: 'ed-step-text' }, h('span', { class: 'ed-step-label' }, s.label), h('span', { class: 'ed-step-count' }, counts[s.id])))));
+    }, icon(STEP_ICONS[s.id], 16), h('span', { class: 'ed-step-label' }, STEP_SHORT[s.id]))));
   }
   function intro() {
     const s = STEPS[step - 1];
-    return h('div', { class: 'ed-intro' }, h('h1', {}, s.title), h('p', {}, s.lead));
+    return h('div', { class: 'ed-intro' }, h('span', { class: 'ed-intro-step' }, `Schritt ${s.id} von 4`), h('h1', {}, s.label), h('p', {}, s.lead));
   }
 
   let needFit = true;
@@ -381,7 +401,7 @@ export function startEditor(opts) {
       ondragleave: () => drop.classList.remove('over'),
       ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); upload([...e.dataTransfer.files]); },
     },
-    h('span', { class: 'ed-drop-icon', 'aria-hidden': 'true' }, '⇪'),
+    h('span', { class: 'ed-drop-icon' }, icon('upload', 28)),
     h('span', { class: 'ed-drop-title' }, 'Bilder hochladen'),
     h('span', { class: 'ed-drop-sub' }, 'Hier klicken oder Bilddateien hierher ziehen. Mehrere auf einmal gehen auch.'),
     fileInput);
@@ -408,7 +428,7 @@ export function startEditor(opts) {
           drop,
           h('div', { class: 'ed-video-col' },
             videoForm ? videoFormEl() : h('button', { class: 'ed-videobtn', onclick: () => { videoForm = true; render(); } },
-              h('span', { class: 'ed-drop-icon', 'aria-hidden': 'true' }, '▶'),
+              h('span', { class: 'ed-drop-icon' }, icon('play', 28)),
               h('span', { class: 'ed-drop-title' }, 'Video hinzufügen'),
               h('span', { class: 'ed-drop-sub' }, 'Mit einem Link zu YouTube')))),
         examples.length > 0 && h('div', { class: 'ed-note' },
@@ -1045,7 +1065,7 @@ export function startEditor(opts) {
       h('div', { class: 'ed-modal-card' },
         h('span', { class: 'ed-eyebrow' }, 'Willkommen'),
         h('h2', { id: 'welcomeTitle' }, 'So richten Sie das Museum ein'),
-        h('ol', { class: 'ed-welcome-steps' }, STEPS.map((s) => h('li', {}, h('span', { class: 'ed-step-n' }, s.id), h('span', {}, h('b', {}, s.label), h('br'), s.lead)))),
+        h('ol', { class: 'ed-welcome-steps' }, STEPS.map((s) => h('li', {}, h('span', { class: 'ed-welcome-icon' }, icon(STEP_ICONS[s.id], 22)), h('span', {}, h('b', {}, s.label), h('br'), s.lead)))),
         h('p', { class: 'ed-small' }, 'Oben sehen Sie immer, in welchem Schritt Sie sind. Jede Änderung wird sofort gespeichert und lässt sich mit „Rückgängig“ zurücknehmen.'),
         h('button', { class: 'ed-btn ed-primary ed-btn-big', onclick: close }, 'Los geht’s')));
     dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
