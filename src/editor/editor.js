@@ -82,6 +82,9 @@ export function toInitials(s) {
  */
 export function startEditor(opts) {
   document.body.className = 'editor';
+  // Stile, die im <body> gelandet sind (z. B. wenn die Seite in eine andere eingebettet wird),
+  // erst in den <head> holen, sonst würde das Leeren des body sie mitlöschen.
+  for (const el of document.body.querySelectorAll('style, link[rel="stylesheet"]')) document.head.appendChild(el);
   document.body.replaceChildren();
 
   let data = loadData();
@@ -112,13 +115,13 @@ export function startEditor(opts) {
 
   document.body.append(
     h('header', { class: 'ed-top' },
-      h('div', { class: 'ed-brand' }, h('span', { class: 'ed-name' }, 'Museum'), h('span', { class: 'ed-eyebrow' }, 'Schülerkunst')),
+      h('div', { class: 'ed-brand' }, h('span', { class: 'ed-name' }, 'Museum'),
+        h('span', { class: 'ed-badge', title: opts.mode === 'probe'
+          ? 'Alles wird nur in diesem Browser gespeichert. Besucher sehen davon noch nichts.'
+          : 'Änderungen werden vorerst nur in diesem Browser gespeichert, bis die Online-Speicherung eingerichtet ist.' },
+        opts.mode === 'probe' ? 'Probemodus' : 'Noch nicht online')),
       stepper,
       h('div', { class: 'ed-topactions' }, statusEl, undoBtn, helpBtn, logoutBtn)),
-    h('div', { class: 'ed-banner' },
-      opts.mode === 'probe'
-        ? [h('b', {}, 'Probemodus: '), 'Alles wird nur in diesem Browser gespeichert. Besucher sehen davon noch nichts.']
-        : [h('b', {}, 'Noch nicht online: '), 'Änderungen werden vorerst nur in diesem Browser gespeichert.']),
     stage,
     toastEl,
   );
@@ -439,7 +442,7 @@ export function startEditor(opts) {
             render();
             toast('Beispielbilder entfernt. Mit „Rückgängig“ kommen sie zurück.');
           } }, 'Alle Beispielbilder entfernen')),
-        h('div', { class: 'ed-toolbar' }, search, chipsEl(), h('button', { class: 'ed-link', onclick: () => { showCats = true; editArt = null; render(); } }, 'Kategorien verwalten')),
+        h('div', { class: 'ed-toolbar' }, h('div', { class: 'ed-toolbar-row' }, search, h('button', { class: 'ed-btn', onclick: () => { showCats = true; editArt = null; render(); } }, 'Kategorien …')), chipsEl()),
         count,
         grid));
 
@@ -826,10 +829,10 @@ export function startEditor(opts) {
 
   function planView({ mode }) {
     const svg = sv('svg', { class: 'ed-plan', 'aria-label': mode === 'rooms' ? 'Grundriss des Museums von oben' : 'Raum von oben mit Plätzen an den Wänden' });
-    const zoom = h('div', { class: 'ed-zoom' },
-      h('button', { class: 'ed-btn', 'aria-label': 'Näher heran', title: 'Näher heran', onclick: () => zoomBy(1 / 1.35) }, '+'),
-      h('button', { class: 'ed-btn', 'aria-label': 'Weiter weg', title: 'Weiter weg', onclick: () => zoomBy(1.35) }, '−'),
-      h('button', { class: 'ed-btn', onclick: () => { fit(); draw(); } }, mode === 'rooms' ? 'Ganzes Museum' : 'Ganzer Raum'));
+    const zoom = h('div', { class: 'ed-zoom', role: 'group', 'aria-label': 'Ansicht' },
+      h('button', { 'aria-label': 'Weiter weg', title: 'Weiter weg', onclick: () => zoomBy(1.35) }, '−'),
+      h('button', { 'aria-label': 'Näher heran', title: 'Näher heran', onclick: () => zoomBy(1 / 1.35) }, '+'),
+      h('button', { class: 'ed-zoom-fit', onclick: () => { fit(); draw(); } }, mode === 'rooms' ? 'Alles zeigen' : 'Ganzer Raum'));
     const hint = mode === 'rooms' && h('div', { class: 'ed-planhint' }, data.rooms.length
       ? 'Raum anklicken = auswählen · Raum ziehen = verschieben · Mausrad = zoomen'
       : 'Fangen Sie links mit einer Eingangshalle an.');
