@@ -17,6 +17,23 @@ Die Raumgeometrie ist vorläufig und wird später durch eigene Blender-Modelle e
 | Bild groß ansehen | Bild anklicken, nochmal klicken oder Esc = zurück | Bild antippen |
 | Infos | Schild neben dem Bild anklicken | Schild antippen |
 
+## Editor (für die Lehrerin)
+
+Unter `/admin/` nach dem Anmelden. Links zwei Reiter, rechts der Grundriss von oben (ohne Decke).
+
+- **Räume**: Vorlage anklicken = Raum wird Wand an Wand neben den ausgewählten Raum gestellt. Räume im Plan ziehen = verschieben
+  (rastet auf ganze Meter ein). Wo zwei Räume Wand an Wand stehen, entsteht automatisch eine Tür. Raum anklicken = umbenennen, drehen, entfernen.
+- **Kunstwerke**: Bilder hochladen (auch mehrere oder per Ziehen auf die Seitenleiste) oder YouTube-Link einfügen.
+  Angaben: Titel, Initialen, Jahr (stehen auf dem Schild), dazu Kategorien wie Klasse. Kategorien sind frei; der Dateityp (Bild/Video) ist immer dabei.
+- **Aufhängen**: freien Platz im Plan anklicken und dann ein Werk wählen, oder ein Werk aus der Sammlung auf den Platz ziehen.
+- **Rückgängig** (Strg+Z) und **Rundgang ansehen** (3D-Vorschau direkt im Editor, auch ab einem bestimmten Raum).
+
+Gespeichert wird im Moment nur im Browser (`src/store.js`: Daten in localStorage, Bilder verkleinert in IndexedDB).
+Sobald Cloudflare eingerichtet ist, schreibt `store.js` stattdessen über `functions/api/` in R2; die öffentliche Seite liest dann von dort.
+
+Ohne Server: `npm run dev` und `http://localhost:5173/admin/` öffnen. Dann startet der Editor im **Probemodus** (ohne Passwort, nur lokal).
+`npm run build:preview` baut denselben Probemodus als eine einzige HTML-Datei (`dist-preview/preview.html`) zum Herzeigen.
+
 ## Entwickeln
 
 ```bash
@@ -30,12 +47,16 @@ Die Beispielbilder in `src/samples/` werden mit `python3 scripts/make_samples.py
 
 ## Aufbau
 
-- `src/main.js`: Startet alles, Maus/Touch/Tastatur, Betrachtungsmodus
+- `src/main.js`: Öffentliche Seite, lädt die gespeicherten Daten und startet den Rundgang
+- `src/viewer.js`: Der 3D-Rundgang (Maus/Touch/Tastatur, Betrachtungsmodus), auch als Vorschau im Editor
+- `src/store.js`: Speichern und Laden (Grundriss, Sammlung, Kategorien, Hängungen, Bilder)
+- `src/editor/`: Der Editor (Grundriss, Sammlung, Aufhängen)
+- `src/rooms.js`: Raum-Vorlagen, automatische Türen, Hängeplätze (ohne 3D, damit auch der Editor sie kennt)
 - `src/room.js`: Der Saal (glatte Wände, Sockel, Absperrung, Gesims, Kassettendecke, Durchgang, Sofas, Hängeplätze)
 - `src/artworks.js`: Bild mit Goldrahmen, Schild und Spot aufhängen
 - `src/player.js`: Gehen, Kollision, weiches Hingleiten
 - `src/textures.js`: Prozedurale Texturen und das Schild
-- `src/data.js`: Beispielwerke (später aus der Kunstwerk-Sammlung)
+- `src/data.js`: Beispielwerke (Platzhalter, bis echte Werke hochgeladen sind)
 
 ## Verwaltung (Anmeldung für die Lehrerin)
 

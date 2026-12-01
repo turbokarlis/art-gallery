@@ -11,10 +11,10 @@
   --f-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
-html, body { min-height: 100%; margin: 0; }
-body {
+body.login * { box-sizing: border-box; }
+body.login [hidden] { display: none !important; }
+html, body.login { min-height: 100%; margin: 0; }
+body.login {
   background: radial-gradient(ellipse at top, #3a2a2c, var(--bg) 70%);
   color: var(--ink);
   font-family: var(--f-body);
@@ -27,7 +27,7 @@ body {
   padding: 16px;
 }
 
-.card {
+body.login .card {
   width: 100%;
   max-width: 400px;
   background: var(--panel);
@@ -37,13 +37,13 @@ body {
   box-shadow: 0 16px 44px rgba(10, 6, 8, 0.4);
 }
 
-.brand { display: flex; flex-direction: column; margin-bottom: 24px; }
-.eyebrow { font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
-.name { font-family: var(--f-display); font-size: 36px; line-height: 1.1; color: var(--accent); }
+body.login .brand { display: flex; flex-direction: column; margin-bottom: 24px; }
+body.login .eyebrow { font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
+body.login .name { font-family: var(--f-display); font-size: 36px; line-height: 1.1; color: var(--accent); }
 
-label { display: block; font-weight: 600; margin-bottom: 8px; }
-.pw-row { display: flex; gap: 8px; }
-input {
+body.login label { display: block; font-weight: 600; margin-bottom: 8px; }
+body.login .pw-row { display: flex; gap: 8px; }
+body.login input {
   flex: 1;
   min-width: 0;
   font: inherit;
@@ -52,9 +52,9 @@ input {
   border-radius: 4px;
   background: #fff;
 }
-input:focus { outline: 2px solid var(--gold); outline-offset: 1px; border-color: transparent; }
+body.login input:focus { outline: 2px solid var(--gold); outline-offset: 1px; border-color: transparent; }
 
-button, a.primary {
+body.login button, body.login a.primary {
   font: inherit;
   cursor: pointer;
   border-radius: 4px;
@@ -62,15 +62,15 @@ button, a.primary {
   text-decoration: none;
   text-align: center;
 }
-button:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-.primary { display: block; width: 100%; margin-top: 18px; background: var(--accent); color: #fff; border: 0; font-weight: 600; }
-.primary:disabled { opacity: 0.6; cursor: wait; }
-.ghost { background: transparent; border: 1px solid var(--line); color: var(--ink); }
+body.login button:focus-visible, body.login a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+body.login .primary { display: block; width: 100%; margin-top: 18px; background: var(--accent); color: #fff; border: 0; font-weight: 600; }
+body.login .primary:disabled { opacity: 0.6; cursor: wait; }
+body.login .ghost { background: transparent; border: 1px solid var(--line); color: var(--ink); }
 
-.actions { display: flex; flex-direction: column; gap: 10px; }
-.actions .primary { margin-top: 8px; }
+body.login .actions { display: flex; flex-direction: column; gap: 10px; }
+body.login .actions .primary { margin-top: 8px; }
 
-.error { color: var(--error); margin: 12px 0 0; }
-.note { color: var(--muted); font-size: 15px; margin: 14px 0 0; }
-.welcome { font-family: var(--f-display); font-size: 26px; margin: 0; }
-.status { color: var(--muted); }
+body.login .error { color: var(--error); margin: 12px 0 0; }
+body.login .note { color: var(--muted); font-size: 15px; margin: 14px 0 0; }
+body.login .welcome { font-family: var(--f-display); font-size: 26px; margin: 0; }
+body.login .status { color: var(--muted); }

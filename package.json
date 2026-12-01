@@ -6,6 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:single": "vite build --mode single",
+    "build:preview": "vite build --mode preview",
     "preview": "vite preview",
     "dev:server": "vite build && wrangler pages dev dist",
     "passwort": "node scripts/passwort.mjs"
