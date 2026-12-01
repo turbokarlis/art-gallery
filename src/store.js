@@ -156,7 +156,10 @@ export async function cleanupImages(data) {
 /** Verkleinert ein Foto für das Museum (lange Seite höchstens 2400 px) und macht ein Vorschaubild. */
 export async function prepareImage(file) {
   let bmp = await createImageBitmap(file).catch(() => null);
-  if (!bmp && isHeic(file)) bmp = await createImageBitmap(await heicToJpeg(file)).catch(() => null);
+  if (!bmp && isHeic(file)) {
+    const c = await heicToCanvas(file);
+    if (c) bmp = await createImageBitmap(c).catch(() => null);
+  }
   if (!bmp) {
     throw new Error(isHeic(file)
       ? 'Dieses iPhone-Foto (HEIC) ließ sich nicht umwandeln. Bitte am iPhone unter Einstellungen › Kamera › Formate „Maximale Kompatibilität“ wählen oder das Foto als JPG exportieren.'
@@ -178,27 +181,39 @@ export async function prepareImage(file) {
 }
 
 // ---------- iPhone-Fotos (HEIC) ----------
-// Nur Safari kann HEIC selbst lesen. Für alle anderen Browser wird bei Bedarf ein Umwandler geladen.
-const HEIC_LIB = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
+// Nur Safari kann HEIC selbst lesen. Für alle anderen Browser steckt ein Umwandler (libheif) im
+// Editor selbst; er wird erst beim ersten iPhone-Foto geladen, aus keiner fremden Adresse.
 export const isHeic = (f) => /^image\/hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name || '');
-let heicLib = null;
-function loadHeicLib() {
-  heicLib ||= new Promise((resolve, reject) => {
-    if (window.heic2any) return resolve(window.heic2any);
-    const s = document.createElement('script');
-    s.src = HEIC_LIB;
-    s.onload = () => (window.heic2any ? resolve(window.heic2any) : reject(new Error('heic2any fehlt')));
-    s.onerror = () => { heicLib = null; reject(new Error('Umwandler nicht erreichbar')); };
-    document.head.appendChild(s);
+let heifLib = null;
+async function libheif() {
+  heifLib ||= import('libheif-js/libheif/libheif.js').then(async (m) => {
+    const factory = m.default || m;
+    const lib = await factory();
+    return lib;
   });
-  return heicLib;
+  return heifLib;
 }
-async function heicToJpeg(file) {
+/** Wandelt ein HEIC-Foto in ein Canvas um (oder null). */
+async function heicToCanvas(file) {
   try {
-    const convert = await loadHeicLib();
-    const out = await convert({ blob: file, toType: 'image/jpeg', quality: 0.9 });
-    return Array.isArray(out) ? out[0] : out;
-  } catch { return null; }
+    const lib = await libheif();
+    const images = new lib.HeifDecoder().decode(new Uint8Array(await file.arrayBuffer()));
+    if (!images?.length) return null;
+    const img = images[0];
+    const w = img.get_width(), h = img.get_height();
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    const target = ctx.createImageData(w, h);
+    const ok = await new Promise((res) => img.display(target, (d) => res(d)));
+    img.free?.();
+    if (!ok) return null;
+    ctx.putImageData(target, 0, 0);
+    return c;
+  } catch (e) {
+    console.warn('HEIC-Umwandlung fehlgeschlagen', e);
+    return null;
+  }
 }
 
 // ---------- YouTube ----------
