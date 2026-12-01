@@ -5,7 +5,7 @@ import '../style.css';
 import './editor.css';
 import { ROOM_TYPES, WALL_COLORS, WALL, DOOR_W, planLayout, octChamfer } from '../rooms.js';
 import {
-  loadData, saveData, putImage, imageSrc, prepareImage, cleanupImages, newId,
+  loadData, saveData, putImage, isHeic, imageSrc, prepareImage, cleanupImages, newId,
   youtubeId, youtubeThumb, defaultData, KIND_LABEL,
 } from '../store.js';
 
@@ -395,7 +395,7 @@ export function startEditor(opts) {
   // Schritt 2: Werke
   // ======================================================================
   function renderWorks() {
-    const fileInput = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: (e) => upload([...e.target.files]) });
+    const fileInput = h('input', { type: 'file', accept: 'image/*,.heic,.heif', multiple: true, hidden: true, onchange: (e) => upload([...e.target.files]) });
     const drop = h('div', {
       class: 'ed-drop', role: 'button', tabindex: '0',
       onclick: () => fileInput.click(),
@@ -515,8 +515,8 @@ export function startEditor(opts) {
   }
 
   async function upload(files) {
-    files = files.filter((f) => f.type.startsWith('image/'));
-    if (!files.length) { toast('Bitte Bilddateien wählen (JPG, PNG …).'); return; }
+    files = files.filter((f) => f.type.startsWith('image/') || isHeic(f));
+    if (!files.length) { toast('Bitte Bilddateien wählen (JPG, PNG oder iPhone-Fotos).'); return; }
     toast(files.length === 1 ? 'Bild wird geladen …' : `${files.length} Bilder werden geladen …`, 60000);
     const added = [];
     for (const f of files) {

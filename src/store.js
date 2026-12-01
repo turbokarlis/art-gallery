@@ -155,8 +155,13 @@ export async function cleanupImages(data) {
 
 /** Verkleinert ein Foto für das Museum (lange Seite höchstens 2400 px) und macht ein Vorschaubild. */
 export async function prepareImage(file) {
-  const bmp = await createImageBitmap(file).catch(() => null);
-  if (!bmp) throw new Error('Diese Datei ist kein Bild, das der Browser lesen kann.');
+  let bmp = await createImageBitmap(file).catch(() => null);
+  if (!bmp && isHeic(file)) bmp = await createImageBitmap(await heicToJpeg(file)).catch(() => null);
+  if (!bmp) {
+    throw new Error(isHeic(file)
+      ? 'Dieses iPhone-Foto (HEIC) ließ sich nicht umwandeln. Bitte am iPhone unter Einstellungen › Kamera › Formate „Maximale Kompatibilität“ wählen oder das Foto als JPG exportieren.'
+      : 'Diese Datei ist kein Bild, das der Browser lesen kann. Bitte JPG oder PNG verwenden.');
+  }
   const scaled = async (max, quality) => {
     const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const c = document.createElement('canvas');
@@ -170,6 +175,30 @@ export async function prepareImage(file) {
   const thumb = await scaled(360, 0.8);
   bmp.close?.();
   return { full, thumb };
+}
+
+// ---------- iPhone-Fotos (HEIC) ----------
+// Nur Safari kann HEIC selbst lesen. Für alle anderen Browser wird bei Bedarf ein Umwandler geladen.
+const HEIC_LIB = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
+export const isHeic = (f) => /^image\/hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name || '');
+let heicLib = null;
+function loadHeicLib() {
+  heicLib ||= new Promise((resolve, reject) => {
+    if (window.heic2any) return resolve(window.heic2any);
+    const s = document.createElement('script');
+    s.src = HEIC_LIB;
+    s.onload = () => (window.heic2any ? resolve(window.heic2any) : reject(new Error('heic2any fehlt')));
+    s.onerror = () => { heicLib = null; reject(new Error('Umwandler nicht erreichbar')); };
+    document.head.appendChild(s);
+  });
+  return heicLib;
+}
+async function heicToJpeg(file) {
+  try {
+    const convert = await loadHeicLib();
+    const out = await convert({ blob: file, toType: 'image/jpeg', quality: 0.9 });
+    return Array.isArray(out) ? out[0] : out;
+  } catch { return null; }
 }
 
 // ---------- YouTube ----------
