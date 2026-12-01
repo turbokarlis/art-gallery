@@ -216,18 +216,6 @@ export function textSign(text, { w = 512, h = 128, bg = '#241a13', fg = '#d8b56a
   return c;
 }
 
-/** Grünes Notausgang-Schild mit Pfeil. */
-export function exitSign() {
-  const [c, x] = canvas(512, 192);
-  x.fillStyle = '#0f7a3e'; x.fillRect(0, 0, 512, 192);
-  x.strokeStyle = '#ffffff'; x.lineWidth = 6; x.strokeRect(10, 10, 492, 172);
-  x.fillStyle = '#ffffff'; x.font = '700 56px system-ui, sans-serif'; x.textBaseline = 'middle';
-  x.fillText('AUSGANG', 40, 98);
-  x.beginPath(); x.moveTo(380, 70); x.lineTo(450, 96); x.lineTo(380, 122); x.closePath(); x.fill();
-  x.fillRect(340, 88, 50, 16);
-  return c;
-}
-
 /** Lüftungsgitter aus Messing (Rautenmuster). */
 export function ventGrille() {
   const [c, x] = canvas(256, 116);

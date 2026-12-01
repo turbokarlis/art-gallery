@@ -4,7 +4,7 @@
 // Alle Kanten sind leicht abgerundet. Platzhalter, bis die eigenen Blender-Modelle fertig sind.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { herringbone, plaster, woodGrain, fabricNormal, toTexture, dataTexture, textSign, exitSign, ventGrille } from './textures.js';
+import { herringbone, plaster, woodGrain, fabricNormal, toTexture, dataTexture, textSign, ventGrille } from './textures.js';
 import { ringGeometry, turnedLeg } from './shapes.js';
 import { WALL_COLORS, DOOR_W, WALL, octChamfer, RAIL_GAP, TRACK_GAP, wallsOf, wallDoors, wallSlots } from './rooms.js';
 
@@ -58,8 +58,6 @@ function materials(renderer) {
     stone: new THREE.MeshStandardMaterial({ color: 0x8f8475, roughness: 0.3 }),
     detector: new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.6 }),
     marble: new THREE.MeshStandardMaterial({ color: 0x3d4a44, roughness: 0.22, metalness: 0.05 }),
-    exit: new THREE.MeshBasicMaterial({ map: toTexture(exitSign(), renderer) }),
-    exitBox: new THREE.MeshStandardMaterial({ color: 0xeeeeee, roughness: 0.5 }),
   };
   return M;
 }
@@ -454,11 +452,6 @@ function buildDoor(g, dr, renderer, r) {
     const pedGold = new THREE.Mesh(new THREE.ExtrudeGeometry(inner, { depth: 0.01, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.012, bevelSegments: 2 }), M.gold);
     pedGold.position.set(offset, dh + 0.54, 0.13);
     g.add(pedGold);
-    // Notausgang-Schild darüber
-    const exit = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.19), M.exit);
-    exit.position.set(offset, dh + 1.35, 0.03);
-    put(g, rbox(0.54, 0.23, 0.05, M.exitBox, 0.01), offset, dh + 1.35, 0.0);
-    g.add(exit);
   }
 
   // Namenstafel auf dem Türsturz: zeigt, welcher Raum hinter der Tür liegt
