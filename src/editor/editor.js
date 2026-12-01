@@ -63,6 +63,9 @@ const ICONS = {
   play: 'M8 5.5v13l10.5-6.5z',
   logout: 'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l4-4-4-4M14 12H4',
   check: 'M5 12.5l4.5 4.5L19 7',
+  'chevron-left': 'M15 5l-7 7 7 7',
+  'chevron-right': 'M9 5l7 7-7 7',
+  'chevron-down': 'M6 9l6 6 6-6',
 };
 function icon(name, size = 18) {
   return sv('svg', { class: 'ed-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, sv('path', { d: ICONS[name] }));
@@ -710,20 +713,54 @@ export function startEditor(opts) {
     );
 
     // Rechts: Raumwahl, Plan, Statusleiste
-    const roomTabs = h('div', { class: 'ed-roomtabs', role: 'tablist', 'aria-label': 'Raum wählen' },
-      h('span', { class: 'ed-roomtabs-label' }, 'Raum:'),
-      layout.rooms.map((r) => {
-        const slots = layout.slots.filter((s) => s.room === r.id);
-        const free = slots.filter((s) => !data.hangings[s.key]).length;
-        return h('button', {
-          class: 'ed-roomtab' + (r.id === hangRoom ? ' on' : ''), role: 'tab', 'aria-selected': String(r.id === hangRoom),
-          onclick: () => { hangRoom = r.id; pickSlot = null; needFit = true; render(); },
-        }, h('span', { class: 'ed-swatch', style: `background:${hex(WALL_COLORS[r.color])}` }), r.name, h('span', { class: 'ed-roomtab-n' }, `${free} frei`));
-      }));
+    const roomNav = roomNavigator();
     const plan = planView({ mode: 'hang' });
     const statusBar = hangStatus();
-    stage.replaceChildren(h('div', { class: 'ed-split' }, side, h('div', { class: 'ed-hangmain' }, roomTabs, plan.el, statusBar)));
+    stage.replaceChildren(h('div', { class: 'ed-split' }, side, h('div', { class: 'ed-hangmain' }, roomNav, h('div', { class: 'ed-hangplan' }, plan.el, miniMap()), statusBar)));
     plan.draw();
+  }
+
+  // Raumwechsel beim Aufhängen: Pfeile, Auswahlliste und ein kleiner Grundriss zum Anklicken
+  function showRoom(id) { if (!id || id === hangRoom) return; hangRoom = id; pickSlot = null; needFit = true; render(); }
+  function roomStats(id) {
+    const slots = layout.slots.filter((s) => s.room === id);
+    const used = slots.filter((s) => data.hangings[s.key]).length;
+    return { total: slots.length, used, free: slots.length - used };
+  }
+  function roomNavigator() {
+    const rooms = layout.rooms;
+    const i = Math.max(0, rooms.findIndex((r) => r.id === hangRoom));
+    const r = rooms[i];
+    const st = roomStats(r.id);
+    const go = (d) => showRoom(rooms[(i + d + rooms.length) % rooms.length].id);
+    return h('div', { class: 'ed-roomnav' },
+      h('button', { class: 'ed-btn ed-roomnav-arrow', 'aria-label': 'Vorheriger Raum', title: 'Vorheriger Raum', disabled: rooms.length < 2, onclick: () => go(-1) }, icon('chevron-left', 18)),
+      h('label', { class: 'ed-roomnav-pick' },
+        h('span', { class: 'ed-swatch', style: `background:${hex(WALL_COLORS[r.color])}` }),
+        h('select', { class: 'ed-roomnav-select', 'aria-label': 'Raum wählen', onchange: (e) => showRoom(e.target.value) },
+          rooms.map((q) => { const s = roomStats(q.id); return h('option', { value: q.id, selected: q.id === r.id }, `${q.name}  ·  ${s.free} frei`); })),
+        icon('chevron-down', 14)),
+      h('button', { class: 'ed-btn ed-roomnav-arrow', 'aria-label': 'Nächster Raum', title: 'Nächster Raum', disabled: rooms.length < 2, onclick: () => go(1) }, icon('chevron-right', 18)),
+      h('span', { class: 'ed-roomnav-meta' }, `Raum ${i + 1} von ${rooms.length} · ${st.used} von ${st.total} Plätzen belegt`));
+  }
+  function miniMap() {
+    const rs = layout.rooms;
+    if (rs.length < 2) return null;
+    const m = 2;
+    const x0 = Math.min(...rs.map((r) => r.x0)) - m, x1 = Math.max(...rs.map((r) => r.x1)) + m;
+    const z0 = Math.min(...rs.map((r) => r.z0)) - m, z1 = Math.max(...rs.map((r) => r.z1)) + m;
+    const svgEl = sv('svg', { class: 'ed-minimap-svg', viewBox: `${x0} ${z0} ${x1 - x0} ${z1 - z0}`, role: 'group', 'aria-label': 'Grundriss: Raum anklicken, um ihn zu zeigen' });
+    for (const r of rs) {
+      const st = roomStats(r.id);
+      const shape = r.octagon ? sv('polygon', { points: octPoints(r.x, r.z, r.w / 2).join(' ') }) : sv('rect', { x: r.x0, y: r.z0, width: r.w, height: r.d });
+      shape.setAttribute('class', 'ed-mm-room' + (r.id === hangRoom ? ' on' : '') + (st.total && !st.free ? ' full' : ''));
+      shape.style.setProperty('--wall', hex(WALL_COLORS[r.color]));
+      const g = sv('g', { class: 'ed-mm-item', tabindex: '0', role: 'button', 'aria-label': `${r.name}, ${st.free} frei` }, shape, sv('title', {}, `${r.name}: ${st.used} von ${st.total} belegt`));
+      g.addEventListener('click', () => showRoom(r.id));
+      g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showRoom(r.id); } });
+      svgEl.append(g);
+    }
+    return h('div', { class: 'ed-minimap' }, h('div', { class: 'ed-minimap-title' }, 'Alle Räume'), svgEl);
   }
 
   function hangStatus() {
@@ -847,6 +884,22 @@ export function startEditor(opts) {
       const x0 = Math.min(...rs.map((r) => r.x0)) - m, x1 = Math.max(...rs.map((r) => r.x1)) + m;
       const z0 = Math.min(...rs.map((r) => r.z0)) - m, z1 = Math.max(...rs.map((r) => r.z1)) + m;
       view = { x: x0, y: z0, w: x1 - x0, h: z1 - z0 };
+      // Beim Aufhängen liegt der kleine Grundriss über dem Plan: den Raum daneben zeigen
+      const rect = svg.getBoundingClientRect();
+      const mini = mode === 'hang' && el.parentElement?.querySelector('.ed-minimap');
+      if (mini && rect.width && rect.height) {
+        // breit: Grundriss oben links, Raum rechts daneben; schmal: Grundriss unten, Raum darüber
+        const below = mini.offsetTop > rect.height / 3;
+        const padL = below ? 0 : mini.offsetWidth + 24, padB = below ? mini.offsetHeight + 24 : 0;
+        const W = rect.width - padL, H = rect.height - padB;
+        if (W > 200 && H > 160) {
+          let w = view.w, hh = view.h;
+          if (w / hh > W / H) hh = w / (W / H); else w = hh * (W / H);
+          const cx = view.x + view.w / 2, cy = view.y + view.h / 2;
+          const ex = w * padL / W, ey = hh * padB / H;
+          view = { x: cx - w / 2 - ex, y: cy - hh / 2, w: w + ex, h: hh + ey };
+        }
+      }
     }
     function setViewBox() {
       const r = svg.getBoundingClientRect();
