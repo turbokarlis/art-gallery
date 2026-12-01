@@ -479,7 +479,7 @@ function buildBench(renderer, len = 3.6) {
   const { darkWood, gold } = M;
   const group = new THREE.Group();
   const blockers = [];
-  const D = 0.56, SEAT = 0.46;
+  const D = 0.58, SEAT = 0.54;
   const leather = new THREE.MeshStandardMaterial({
     color: 0x5b4636, roughness: 0.62,
     normalMap: dataTexture(fabricNormal(), renderer, [len * 2, D * 2]), normalScale: new THREE.Vector2(0.25, 0.25),
@@ -492,14 +492,13 @@ function buildBench(renderer, len = 3.6) {
   put(group, shadowed(new THREE.Mesh(new RoundedBoxGeometry(len - 0.03, 0.012, D - 0.05, 2, 0.005), gold)), 0, SEAT - 0.1, 0);
   blockers.push(cushion, rail);
 
-  // Beine: gedrechselt, an den Enden und bei langen Bänken auch in der Mitte, mit Längsstrebe
+  // Beine: gedrechselt, an den Enden und bei langen Bänken auch in der Mitte
   const legX = len > 3 ? [-len / 2 + 0.16, 0, len / 2 - 0.16] : [-len / 2 + 0.16, len / 2 - 0.16];
   for (const lx of legX) for (const lz of [-D / 2 + 0.09, D / 2 - 0.09]) {
     const leg = shadowed(new THREE.Mesh(turnedLeg(SEAT - 0.19, 0.03), darkWood));
     leg.position.set(lx, 0, lz);
     group.add(leg);
   }
-  put(group, shadowed(new THREE.Mesh(new RoundedBoxGeometry(len - 0.36, 0.04, 0.04, 2, 0.012), darkWood)), 0, 0.1, 0);
   return { group, blockers, hx: len / 2 + 0.03, hz: D / 2 + 0.02 };
 }
 
