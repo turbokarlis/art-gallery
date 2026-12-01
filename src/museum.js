@@ -39,8 +39,44 @@ export function buildMuseum(scene, renderer, layout = MUSEUM) {
     ? inOct(x - r.x, z - r.z, r.w / 2)
     : x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) || null;
 
-  /** Weg von a nach b: Wegpunkte durch die Türen (Breitensuche über die Räume). */
+  const solids = built.flatMap((b) => b.solids);
+
+  /** Fügt Umwege um Möbel ein, die auf der geraden Linie zwischen zwei Wegpunkten stehen. */
+  function avoid(from, pts) {
+    const out = [];
+    let a = from;
+    for (const b of pts) {
+      const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+      if (len > 0.01) {
+        const ux = dx / len, uz = dz / len, px = -uz, pz = ux;
+        const hits = solids.map((s) => {
+          const c = RADIUS + 0.35;
+          const along = (s.x - a.x) * ux + (s.z - a.z) * uz;
+          const side = (s.x - a.x) * px + (s.z - a.z) * pz;
+          const extU = s.hx * Math.abs(ux) + s.hz * Math.abs(uz) + c;
+          const extP = s.hx * Math.abs(px) + s.hz * Math.abs(pz) + c;
+          return { s, along, side, extU, extP };
+        }).filter((h) => Math.abs(h.side) < h.extP && h.along > -h.extU && h.along < len + h.extU).sort((p, q) => p.along - q.along);
+        for (const h of hits) {
+          const sign = h.side > 0 ? -1 : 1; // auf der Seite vorbei, auf der mehr Platz ist
+          for (const t of [-1, 1]) {
+            const k = h.along + t * h.extU;
+            out.push({ x: a.x + ux * k + px * (h.side + sign * h.extP), z: a.z + uz * k + pz * (h.side + sign * h.extP), via: true });
+          }
+        }
+      }
+      out.push(b);
+      a = b;
+    }
+    return out;
+  }
+
+  /** Weg von a nach b: Wegpunkte durch die Türen (Breitensuche über die Räume), um Möbel herum. */
   function route(from, to) {
+    return avoid(from, roomRoute(from, to));
+  }
+
+  function roomRoute(from, to) {
     const ra = roomAt(from.x, from.z), rb = roomAt(to.x, to.z);
     if (!ra || !rb || ra === rb) return [to];
     const prev = new Map([[ra, null]]);
@@ -69,7 +105,7 @@ export function buildMuseum(scene, renderer, layout = MUSEUM) {
     rooms, doors, built, walkable, roomAt, route,
     floors: built.flatMap((b) => b.floors),
     blockers: built.flatMap((b) => b.blockers),
-    solids: built.flatMap((b) => b.solids),
+    solids,
     slots: built.flatMap((b) => b.slots),
   };
 }
