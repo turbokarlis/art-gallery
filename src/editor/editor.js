@@ -519,7 +519,9 @@ export function startEditor(opts) {
     if (!files.length) { toast('Bitte Bilddateien wählen (JPG, PNG oder iPhone-Fotos).'); return; }
     toast(files.length === 1 ? 'Bild wird geladen …' : `${files.length} Bilder werden geladen …`, 60000);
     const added = [];
-    for (const f of files) {
+    for (const [i, f] of files.entries()) {
+      const count = files.length > 1 ? `Bild ${i + 1} von ${files.length}` : 'Bild';
+      toast(isHeic(f) ? `${count}: iPhone-Foto wird umgewandelt, das dauert ein paar Sekunden …` : `${count} wird geladen …`, 60000);
       try {
         const { full, thumb } = await prepareImage(f);
         const image = await putImage(full);
