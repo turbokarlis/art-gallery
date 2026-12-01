@@ -66,6 +66,7 @@ const ICONS = {
   'chevron-left': 'M15 5l-7 7 7 7',
   'chevron-right': 'M9 5l7 7-7 7',
   'chevron-down': 'M6 9l6 6 6-6',
+  home: 'M3.5 10.5L12 4l8.5 6.5M6 9v10h4.5v-5h3v5H18V9',
 };
 function icon(name, size = 18) {
   return sv('svg', { class: 'ed-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, sv('path', { d: ICONS[name] }));
@@ -81,7 +82,8 @@ export function toInitials(s) {
 
 /**
  * Startet den Editor.
- * @param {{ mode: 'probe'|'online', onLogout?: () => void }} opts
+ * @param {{ mode: 'probe'|'online', onLogout?: () => void, homeHref?: string }} opts
+ *   homeHref = Adresse der öffentlichen Startseite (Knopf „Zur Startseite“ oben rechts)
  */
 export function startEditor(opts) {
   document.body.className = 'editor';
@@ -111,6 +113,7 @@ export function startEditor(opts) {
   const statusEl = h('span', { class: 'ed-status', 'aria-live': 'polite' });
   const undoBtn = h('button', { class: 'ed-tool', onclick: undo, title: 'Rückgängig (Strg+Z)', 'aria-label': 'Rückgängig' }, icon('undo'));
   const helpBtn = h('button', { class: 'ed-tool', onclick: () => showWelcome(), title: 'Hilfe', 'aria-label': 'Hilfe' }, icon('help'));
+  const homeBtn = opts.homeHref ? h('a', { class: 'ed-tool', href: opts.homeHref, title: 'Zur Startseite des Museums', 'aria-label': 'Zur Startseite des Museums' }, icon('home')) : null;
   const logoutBtn = opts.mode === 'online' ? h('button', { class: 'ed-tool', onclick: () => opts.onLogout?.(), title: 'Abmelden', 'aria-label': 'Abmelden' }, icon('logout')) : null;
   const stepper = h('nav', { class: 'ed-steps', 'aria-label': 'Schritte' });
   const stage = h('main', { class: 'ed-stage' });
@@ -124,7 +127,7 @@ export function startEditor(opts) {
           : 'Änderungen werden vorerst nur in diesem Browser gespeichert, bis die Online-Speicherung eingerichtet ist.' },
         opts.mode === 'probe' ? 'Probemodus' : 'Noch nicht online')),
       stepper,
-      h('div', { class: 'ed-topactions' }, statusEl, undoBtn, helpBtn, logoutBtn)),
+      h('div', { class: 'ed-topactions' }, statusEl, undoBtn, helpBtn, homeBtn, logoutBtn)),
     stage,
     toastEl,
   );
