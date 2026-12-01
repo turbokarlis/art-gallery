@@ -2,7 +2,6 @@
 import * as THREE from 'three';
 import { plaque, toTexture } from './textures.js';
 import { ringGeometry } from './shapes.js';
-import { TRACK, CORNICE } from './room.js';
 
 export const HANG_HEIGHT = 2.1;   // Bildmitte über dem Boden (m)
 const MAX_H = 1.7;
@@ -10,6 +9,17 @@ const FRAME = 0.13;
 const PLAQUE_Y = 1.35;
 
 const loader = new THREE.TextureLoader();
+const textures = new Map(); // dasselbe Bild nur einmal laden
+function loadTexture(url, renderer) {
+  if (!textures.has(url)) {
+    textures.set(url, loader.loadAsync(url).then((tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return tex;
+    }));
+  }
+  return textures.get(url);
+}
 let goldMat;
 const wireMat = new THREE.MeshStandardMaterial({ color: 0x8a8780, roughness: 0.35, metalness: 1 });
 const lampBody = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.45, metalness: 0.6 });
@@ -34,16 +44,16 @@ function buildSpotFixture() {
 
 /**
  * @param {import('./data.js').Artwork} art
- * @param {{x:number,z:number,nx:number,nz:number,maxW:number}} slot
+ * @param {{x:number,z:number,nx:number,nz:number,maxW:number,maxH:number,cornice:number,trackY:number,trackGap:number}} slot
  * @param {string} catLabel  z. B. "Nr. 03"
- * @returns {Promise<{group: THREE.Group, pickables: THREE.Mesh[], w: number, h: number}>}
+ * @param {string} key  eindeutige Kennung dieses Bildplatzes
+ * @returns {Promise<{group: THREE.Group, pickables: THREE.Mesh[], w: number, h: number, light: {pos: THREE.Vector3, aim: THREE.Vector3, angle: number}}>}
  */
-export async function hang(scene, renderer, art, slot, catLabel) {
+export async function hang(scene, renderer, art, slot, catLabel, key = art.id) {
   goldMat ||= new THREE.MeshStandardMaterial({ color: 0xc9a050, roughness: 0.3, metalness: 1 });
 
-  const tex = await loader.loadAsync(art.image);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const tex = await loadTexture(art.image, renderer);
+  const CORNICE = slot.cornice, TRACK = { y: slot.trackY, gap: slot.trackGap };
   const ar = tex.image.width / tex.image.height;
   const maxW = slot.maxW, maxH = slot.maxH || MAX_H;
   let w, h;
@@ -111,19 +121,18 @@ export async function hang(scene, renderer, art, slot, catLabel) {
   g.add(lamp, stem, adapter);
   const reach = lampPos.distanceTo(aim);
   const spread = Math.atan((Math.max(w * 0.5, h * 0.62) + FRAME) / reach) * 0.85;
-  const spot = new THREE.SpotLight(0xffdcae, 18, 0, Math.min(0.55, spread), 0.7, 2);
-  spot.position.copy(lampPos);
-  spot.target.position.copy(aim);
-  g.add(spot, spot.target);
 
   scene.add(g);
+  g.updateMatrixWorld(true);
+  // Das Licht selbst kommt aus einem gemeinsamen Vorrat an Strahlern (siehe main.js)
+  const light = { pos: g.localToWorld(lampPos.clone()), aim: g.localToWorld(aim.clone()), angle: Math.min(0.55, spread) };
 
   const pickables = [pic, back, ...frame.children];
-  pickables.forEach((m) => { m.userData.artId = art.id; m.userData.kind = 'art'; });
-  pl.userData.artId = art.id; pl.userData.kind = 'info';
+  pickables.forEach((m) => { m.userData.artId = key; m.userData.kind = 'art'; });
+  pl.userData.artId = key; pl.userData.kind = 'info';
   pickables.push(pl);
 
-  return { group: g, pickables, w, h, cy };
+  return { group: g, pickables, w, h, cy, light };
 }
 
 /** Standpunkt, von dem aus das Bild groß und mittig zu sehen ist. */
