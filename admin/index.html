@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Verwaltung · Schülerkunst-Museum</title>
+  <link rel="stylesheet" href="/src/admin/admin.css">
+</head>
+<body>
+  <main class="card" aria-live="polite">
+    <div class="brand">
+      <span class="eyebrow">Virtuelles Museum</span>
+      <span class="name">Verwaltung</span>
+    </div>
+
+    <p class="status" id="checking">Einen Moment …</p>
+
+    <form id="login" hidden>
+      <label for="pw">Passwort</label>
+      <div class="pw-row">
+        <input id="pw" name="password" type="password" autocomplete="current-password" required autofocus>
+        <button type="button" class="ghost" id="show" aria-pressed="false">Zeigen</button>
+      </div>
+      <p class="error" id="error" role="alert" hidden></p>
+      <button type="submit" class="primary" id="submit">Anmelden</button>
+      <p class="note">Nur für die Lehrerin. Besucherinnen und Besucher brauchen kein Passwort.</p>
+    </form>
+
+    <section id="inside" hidden>
+      <p class="welcome">Sie sind angemeldet.</p>
+      <p class="note" id="until"></p>
+      <p class="note">Hier entsteht als Nächstes der Editor für Räume und Kunstwerke.</p>
+      <div class="actions">
+        <a class="primary" href="../">Zum Museum</a>
+        <button type="button" class="ghost" id="logout">Abmelden</button>
+      </div>
+    </section>
+
+    <p class="error" id="setup" hidden>Die Anmeldung ist noch nicht eingerichtet. Bitte Karlis Bescheid geben.</p>
+  </main>
+  <script type="module" src="/src/admin/admin.js"></script>
+</body>
+</html>
