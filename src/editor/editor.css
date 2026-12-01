@@ -56,7 +56,7 @@ body.editor {
     color-scheme: dark;
   }
 }
-body.editor button { color: inherit; font: inherit; letter-spacing: inherit; }
+:where(body.editor) button { color: inherit; font: inherit; letter-spacing: inherit; }
 .ed-icon { flex: none; display: block; }
 
 /* ---------- Fensterleiste ---------- */
@@ -353,7 +353,7 @@ select.ed-input { padding-right: 28px; }
   font-size: 13px; font-weight: 500; box-shadow: 0 0 0 0.5px var(--ed-sep), 0 10px 30px rgba(0, 0, 0, 0.18); transition: opacity 0.2s, transform 0.2s; z-index: 90;
 }
 .ed-toast.show { opacity: 1; transform: translate(-50%, 0); }
-.ed-tour { position: fixed !important; inset: 0; z-index: 100; width: auto !important; height: auto !important; background: #1a1416; font-size: 16px; letter-spacing: 0; }
+.ed-tour { position: fixed !important; inset: 0; z-index: 100; width: auto !important; height: auto !important; background: #1a1416; font-size: 16px; letter-spacing: 0; color: var(--ink); font-family: var(--f-body); line-height: normal; -webkit-font-smoothing: auto; }
 
 @media (max-width: 1000px) {
   .ed-top { grid-template-columns: 1fr auto; height: auto; padding: 8px 12px; row-gap: 8px; }
