@@ -336,8 +336,7 @@ export function startMuseum(container, data, opts = {}) {
     p.x = e.clientX; p.y = e.clientY; p.moved += Math.abs(dx) + Math.abs(dy);
     if (p.moved > 5 && !viewing) {
       const k = (isTouch ? 0.006 : 0.0042) * settings.sensitivity;
-      player.look(dx * k, dy * k);
-      player.goTo([]);
+      player.look(dx * k, dy * k);   // Umsehen geht auch, während man zu einem angeklickten Punkt läuft
       interacted();
     }
   });
