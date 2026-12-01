@@ -250,12 +250,13 @@ export function buildRoom(scene, renderer, r) {
   const turn = d > w;
   const benchSpots = r.benches === 2 ? [-1, 1].map((sd) => (turn ? [0, sd * d * 0.25] : [sd * w * 0.25, 0])) : r.benches ? [[0, 0]] : [];
   for (const [bx, bz] of benchSpots) {
-    const center = buildBenches(renderer);
-    center.group.position.set(bx, 0, bz);
-    if (turn) center.group.rotation.y = Math.PI / 2;
-    root.add(center.group);
-    blockers.push(...center.blockers);
-    solids.push({ x: r.x + bx, z: r.z + bz, hx: turn ? 1.4 : 1.8, hz: turn ? 1.8 : 1.4 });
+    // Einfache lange Bänke ohne Lehne, wie in großen Gemäldesälen üblich
+    const bench = buildBench(renderer, r.benches === 2 ? 4.2 : 3.6);
+    bench.group.position.set(bx, 0, bz);
+    if (turn) bench.group.rotation.y = Math.PI / 2;
+    root.add(bench.group);
+    blockers.push(...bench.blockers);
+    solids.push({ x: r.x + bx, z: r.z + bz, hx: turn ? bench.hz : bench.hx, hz: turn ? bench.hx : bench.hz });
   }
   if (r.pedestal) {
     // Sockel in der Mitte für eine spätere Skulptur
@@ -470,64 +471,36 @@ function buildDoor(g, dr, renderer, r) {
   return passFloor;
 }
 
-/** Podest mit zwei Sofas Rücken an Rücken. */
-function buildBenches(renderer) {
-  const { darkWood, moulding, gold } = M;
+/**
+ * Lange Museumsbank ohne Lehne: gepolsterte Sitzfläche auf einem schlanken Holzgestell.
+ * Liegt entlang der lokalen x-Achse. Liefert auch die halbe Länge und Tiefe für die Kollision.
+ */
+function buildBench(renderer, len = 3.6) {
+  const { darkWood, gold } = M;
   const group = new THREE.Group();
   const blockers = [];
-  const fabric = new THREE.MeshStandardMaterial({
-    color: 0x74828f, roughness: 0.96,
-    normalMap: dataTexture(fabricNormal(), renderer, [6, 6]), normalScale: new THREE.Vector2(0.5, 0.5),
+  const D = 0.56, SEAT = 0.46;
+  const leather = new THREE.MeshStandardMaterial({
+    color: 0x5b4636, roughness: 0.62,
+    normalMap: dataTexture(fabricNormal(), renderer, [len * 2, D * 2]), normalScale: new THREE.Vector2(0.25, 0.25),
   });
   const shadowed = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
 
-  // Podest: Korpus, Sockelleiste, überstehende Platte, Füllungen an den Seiten
-  const body = put(group, shadowed(new THREE.Mesh(new RoundedBoxGeometry(3.1, 0.66, 0.84, 3, 0.02), darkWood)), 0, 0.43, 0);
-  put(group, shadowed(new THREE.Mesh(new RoundedBoxGeometry(3.24, 0.1, 0.98, 3, 0.03), darkWood)), 0, 0.05, 0);
-  const top = put(group, shadowed(new THREE.Mesh(new RoundedBoxGeometry(3.3, 0.06, 1.04, 3, 0.025), darkWood)), 0, 0.79, 0);
-  put(group, shadowed(new THREE.Mesh(new RoundedBoxGeometry(3.28, 0.012, 1.02, 2, 0.005), gold)), 0, 0.755, 0);
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 3; i++) {
-      const p = shadowed(new THREE.Mesh(ringGeometry(0.92, 0.46, 0.8, 0.34, 0.02, 0.008), moulding));
-      p.position.set(-1.0 + i * 1.0, 0.43, side * 0.42);
-      if (side < 0) p.rotation.y = Math.PI;
-      group.add(p);
-    }
-  }
-  blockers.push(body, top);
+  // Polster und Holzzarge darunter
+  const cushion = put(group, shadowed(new THREE.Mesh(new RoundedBoxGeometry(len, 0.1, D, 4, 0.04), leather)), 0, SEAT - 0.05, 0);
+  const rail = put(group, shadowed(new THREE.Mesh(new RoundedBoxGeometry(len - 0.04, 0.09, D - 0.06, 3, 0.02), darkWood)), 0, SEAT - 0.145, 0);
+  put(group, shadowed(new THREE.Mesh(new RoundedBoxGeometry(len - 0.03, 0.012, D - 0.05, 2, 0.005), gold)), 0, SEAT - 0.1, 0);
+  blockers.push(cushion, rail);
 
-  // Sofas mit Polsterkissen, gerollten Armlehnen und gedrechselten Beinen
-  for (const side of [-1, 1]) {
-    const sofa = new THREE.Group();
-    const frame = shadowed(new THREE.Mesh(new RoundedBoxGeometry(2.36, 0.12, 0.64, 3, 0.04), darkWood));
-    frame.position.set(0, 0.3, 0);
-    const seatL = shadowed(new THREE.Mesh(new RoundedBoxGeometry(1.08, 0.16, 0.6, 4, 0.07), fabric));
-    seatL.position.set(-0.55, 0.43, 0.01);
-    const seatR = seatL.clone(); seatR.position.x = 0.55;
-    const backrest = shadowed(new THREE.Mesh(new RoundedBoxGeometry(2.2, 0.48, 0.18, 4, 0.08), fabric));
-    backrest.position.set(0, 0.68, -0.25); backrest.rotation.x = -0.12;
-    sofa.add(frame, seatL, seatR, backrest);
-    for (const ax of [-1.14, 1.14]) {
-      const arm = shadowed(new THREE.Mesh(new RoundedBoxGeometry(0.14, 0.24, 0.6, 3, 0.05), fabric));
-      arm.position.set(ax, 0.47, 0);
-      const roll = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.62, 24), fabric));
-      roll.rotation.x = Math.PI / 2;
-      roll.position.set(ax + Math.sign(ax) * 0.02, 0.6, 0);
-      const cap = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20), gold);
-      cap.position.set(ax + Math.sign(ax) * 0.02, 0.6, 0.312);
-      sofa.add(arm, roll, cap);
-      for (const lz of [-0.25, 0.25]) {
-        const leg = shadowed(new THREE.Mesh(turnedLeg(0.24, 0.032), darkWood));
-        leg.position.set(ax * 0.97, 0, lz);
-        sofa.add(leg);
-      }
-    }
-    sofa.position.z = side * 0.95;
-    sofa.rotation.y = side > 0 ? 0 : Math.PI;
-    group.add(sofa);
-    blockers.push(seatL, seatR, backrest);
+  // Beine: gedrechselt, an den Enden und bei langen Bänken auch in der Mitte, mit Längsstrebe
+  const legX = len > 3 ? [-len / 2 + 0.16, 0, len / 2 - 0.16] : [-len / 2 + 0.16, len / 2 - 0.16];
+  for (const lx of legX) for (const lz of [-D / 2 + 0.09, D / 2 - 0.09]) {
+    const leg = shadowed(new THREE.Mesh(turnedLeg(SEAT - 0.19, 0.03), darkWood));
+    leg.position.set(lx, 0, lz);
+    group.add(leg);
   }
-  return { group, blockers };
+  put(group, shadowed(new THREE.Mesh(new RoundedBoxGeometry(len - 0.36, 0.04, 0.04, 2, 0.012), darkWood)), 0, 0.1, 0);
+  return { group, blockers, hx: len / 2 + 0.03, hz: D / 2 + 0.02 };
 }
 
 /** Messing-Lüftungsgitter, bündig in eine Sockelfüllung eingesetzt (Vorderseite des Sockels bei z = 0.05). */
