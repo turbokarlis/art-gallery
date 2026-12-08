@@ -1,18 +1,21 @@
 // Gehen durch das Museum: Tastatur, Maus ziehen, Boden anklicken. Kein Springen.
-import { ROOM } from './room.js';
+import { RADIUS } from './museum.js';
 
 export const EYE = 1.62;
-const RADIUS = 0.4;
 const SPEED = 2.4;
 
 export class Player {
-  constructor(camera, solids, wallGap = 0) {
-    this.wallGap = wallGap; // Abstand der Absperrung von der Wand
+  /**
+   * @param {(x:number, z:number) => boolean} walkable  liegt der Punkt auf begehbarem Boden?
+   */
+  constructor(camera, solids, walkable, start = { x: 0, z: 0, yaw: 0 }) {
     this.camera = camera;
     this.solids = solids;
-    this.x = -4.2; this.z = 2.9; this.y = EYE;
-    this.yaw = Math.atan2(-0.55, 0.83); this.pitch = 0;
+    this.walkable = walkable;
+    this.x = start.x; this.z = start.z; this.y = EYE;
+    this.yaw = start.yaw; this.pitch = 0;
     this.keys = {};
+    this.path = [];   // weitere Wegpunkte nach walkTo (z. B. durch Türen)
     this.walkTo = null;
     this.fly = null;
     this.locked = false; // im Betrachtungsmodus ist Gehen gesperrt
@@ -39,8 +42,8 @@ export class Player {
     this.fly = { t: 0, duration, from: this.pose(), to: { ...p, yaw: this.yaw + dy }, onDone };
   }
 
-  collide() {
-    const hw = ROOM.w / 2 - this.wallGap - RADIUS, hd = ROOM.d / 2 - this.wallGap - RADIUS;
+  /** Bewegung von (px, pz) auf die aktuelle Position prüfen: an Wänden entlanggleiten, Möbeln ausweichen. */
+  collide(px, pz) {
     for (const s of this.solids) {
       const cx = Math.max(s.x - s.hx, Math.min(s.x + s.hx, this.x));
       const cz = Math.max(s.z - s.hz, Math.min(s.z + s.hz, this.z));
@@ -50,8 +53,16 @@ export class Player {
         this.x = cx + ox * RADIUS; this.z = cz + oz * RADIUS;
       }
     }
-    this.x = Math.max(-hw, Math.min(hw, this.x));
-    this.z = Math.max(-hd, Math.min(hd, this.z));
+    if (this.walkable(this.x, this.z)) return;
+    if (this.walkable(this.x, pz)) { this.z = pz; return; }
+    if (this.walkable(px, this.z)) { this.x = px; return; }
+    this.x = px; this.z = pz;
+  }
+
+  /** Zu einem Ziel gehen, unterwegs über die Wegpunkte (Türen). */
+  goTo(points) {
+    this.path = points.slice(1);
+    this.walkTo = points[0] || null;
   }
 
   update(dt) {
@@ -68,22 +79,23 @@ export class Player {
       const run = k.ShiftLeft || k.ShiftRight ? 1.8 : 1;
       this.yaw += turn * 1.7 * dt;
       const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+      const px0 = this.x, pz0 = this.z;
       if (fwd || str) {
         const n = Math.hypot(fwd, str);
         this.x += ((fx * fwd + rx * str) / n) * SPEED * run * dt;
         this.z += ((fz * fwd + rz * str) / n) * SPEED * run * dt;
-        this.walkTo = null;
-        this.collide();
+        this.walkTo = null; this.path = [];
+        this.collide(px0, pz0);
       }
       if (this.walkTo) {
         const dx = this.walkTo.x - this.x, dz = this.walkTo.z - this.z, d = Math.hypot(dx, dz);
-        if (d < 0.05) this.walkTo = null;
+        if (d < (this.path.length ? 0.3 : 0.05)) this.walkTo = this.path.shift() || null;
         else {
           const step = Math.min(d, Math.max(0.6, Math.min(SPEED, d * 2)) * dt);
           const px = this.x, pz = this.z;
           this.x += (dx / d) * step; this.z += (dz / d) * step;
-          this.collide();
-          if (Math.hypot(this.x - px, this.z - pz) < step * 0.2) this.walkTo = null; // hängt an einem Hindernis
+          this.collide(px, pz);
+          if (Math.hypot(this.x - px, this.z - pz) < step * 0.2) { this.walkTo = null; this.path = []; } // hängt an einem Hindernis
         }
       }
       // Augenhöhe bleibt immer gleich: kein Springen, kein Fliegen

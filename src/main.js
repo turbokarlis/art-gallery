@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { buildRoom } from './room.js';
+import { buildMuseum } from './museum.js';
 import { hang, viewPose } from './artworks.js';
 import { Player } from './player.js';
 import { ARTWORKS } from './data.js';
@@ -41,25 +41,79 @@ scene.environmentIntensity = 0.5;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 100);
 camera.rotation.order = 'YXZ';
 
-const room = buildRoom(scene, renderer);
-const player = new Player(camera, room.solids, room.wallGap);
+// ---------- Museum: alle Räume, Türen entstehen automatisch dort, wo Räume aneinandergrenzen ----------
+const museum = buildMuseum(scene, renderer);
+const startRoom = museum.rooms.find((r) => r.type === 'eingang') || museum.rooms[0];
+const player = new Player(camera, museum.solids, museum.walkable, {
+  x: startRoom.x, z: startRoom.z1 - 1.6, yaw: 0,   // in der Eingangshalle, Blick nach Norden
+});
+
+// Grundlicht für alle Räume und ein Tageslicht mit weichen Schatten, das dem Besucher von Raum zu Raum folgt
+scene.add(new THREE.HemisphereLight(0xfff3e2, 0x4a3828, 0.6));
+const sun = new THREE.DirectionalLight(0xfff1de, 2.6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+scene.add(sun, sun.target);
+function sunTo(r) {
+  sun.position.set(r.x + 1.5, 14, r.z + 2.5);
+  sun.target.position.set(r.x, 0, r.z);
+  Object.assign(sun.shadow.camera, { left: -r.w / 2 - 1, right: r.w / 2 + 1, top: r.d / 2 + 1, bottom: -r.d / 2 - 1, near: 1, far: 30 });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.intensity = r.ceiling === 'oberlicht' || r.ceiling === 'band' || r.ceiling === 'kuppel' ? 2.6 : 1.9;
+}
+
+// Strahler: ein fester Vorrat, der immer die Bilder in der Nähe beleuchtet
+// (so bleibt das Bild flüssig, egal wie viele Bilder im Museum hängen)
+const SPOTS = 10;
+const spots = Array.from({ length: SPOTS }, () => {
+  const s = new THREE.SpotLight(0xffdcae, 0, 0, 0.5, 0.7, 2);
+  scene.add(s, s.target);
+  return s;
+});
+function aimSpots() {
+  const near = [...hung.values()]
+    .map((h) => ({ h, d: Math.hypot(h.light.pos.x - player.x, h.light.pos.z - player.z) }))
+    .sort((a, b) => a.d - b.d).slice(0, SPOTS);
+  spots.forEach((s, i) => {
+    const n = near[i];
+    if (!n) { s.intensity = 0; return; }
+    s.position.copy(n.h.light.pos);
+    s.target.position.copy(n.h.light.aim);
+    s.angle = n.h.light.angle;
+    s.intensity = 18;
+  });
+}
+
+// Raumname oben links
+let currentRoom = null;
+function updateRoom() {
+  const r = museum.roomAt(player.x, player.z);
+  if (!r || r === currentRoom) return;
+  currentRoom = r;
+  $('#roomName').textContent = r.name;
+  sunTo(r);
+}
 
 // ---------- Kunstwerke aufhängen ----------
-/** @type {Map<string, {art: any, slot: any, w: number, h: number}>} */
+// Bis echte Werke hochgeladen sind, hängen die Beispielbilder reihum an allen Plätzen
+/** @type {Map<string, {art: any, slot: any, w: number, h: number, light: any}>} */
 const hung = new Map();
 const pickables = [];
 const order = [];
 const catLabel = (i) => 'Nr. ' + String(i + 1).padStart(2, '0');
 
 Promise.all(
-  ARTWORKS.slice(0, room.slots.length).map(async (art, i) => {
-    const slot = room.slots[i];
-    const res = await hang(scene, renderer, art, slot, catLabel(i));
-    hung.set(art.id, { art, slot, w: res.w, h: res.h, index: i });
-    order[i] = art.id;
+  museum.slots.map(async (slot, i) => {
+    const art = ARTWORKS[i % ARTWORKS.length];
+    const key = `${slot.room}-${i}`;
+    const res = await hang(scene, renderer, art, slot, catLabel(i), key);
+    hung.set(key, { art, slot, w: res.w, h: res.h, index: i, light: res.light });
+    order[i] = key;
     pickables.push(...res.pickables);
   }),
-).finally(() => $('#loading').classList.add('gone'));
+).finally(() => { aimSpots(); $('#loading').classList.add('gone'); });
 
 // ---------- Betrachten: Bild anklicken = groß ansehen ----------
 let viewing = null;   // id des Werks, das gerade groß gezeigt wird
@@ -159,7 +213,7 @@ function hitAt(e) {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  return ray.intersectObjects([...pickables, ...room.blockers, room.floor], false)[0] || null;
+  return ray.intersectObjects([...pickables, ...museum.blockers, ...museum.floors], false)[0] || null;
 }
 
 stage.addEventListener('pointerdown', (e) => {
@@ -177,7 +231,7 @@ stage.addEventListener('pointermove', (e) => {
   if (p.moved > 5 && !viewing) {
     const k = isTouch ? 0.006 : 0.0042;
     player.look(dx * k, dy * k);
-    player.walkTo = null;
+    player.goTo([]);
     interacted();
   }
 });
@@ -206,8 +260,8 @@ function click(e) {
     return;
   }
   if (viewing) { leaveView(); return; }
-  if (hit?.object === room.floor) {
-    player.walkTo = { x: hit.point.x, z: hit.point.z };
+  if (hit?.object.userData.kind === 'floor') {
+    player.goTo(museum.route(player, { x: hit.point.x, z: hit.point.z }));
     pulse(hit.point);
     interacted();
   }
@@ -236,7 +290,7 @@ function hover(e) {
     stage.classList.toggle('hover-art', kind === 'art');
     stage.classList.toggle('hover-info', kind === 'info');
     if (pulseT > 0) return;
-    if (!viewing && hit?.object === room.floor) {
+    if (!viewing && hit?.object.userData.kind === 'floor') {
       marker.position.set(hit.point.x, 0.01, hit.point.z);
       marker.material.opacity = 0.4;
       marker.visible = true;
@@ -257,7 +311,7 @@ addEventListener('keydown', (e) => {
   if (player.moving) {
     closeInfo();   // Losgehen schließt die Infos
     if (viewing) leaveView({ flyBack: false });
-    player.walkTo = null;
+    player.goTo([]);
     interacted();
   }
 });
@@ -288,6 +342,7 @@ addEventListener('resize', resize);
 resize();
 
 let last = performance.now();
+let spotT = 0;
 // Nachbearbeitung: weiche Verschattung in Ecken und unter Möbeln (Ambient Occlusion)
 let composer = null;
 if (highQuality) {
@@ -307,6 +362,9 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   player.update(dt);
+  updateRoom();
+  spotT -= dt;
+  if (spotT <= 0 && hung.size) { spotT = 0.25; aimSpots(); }
   if (pulseT > 0) {
     pulseT -= dt * 1.4;
     marker.material.opacity = Math.max(0, pulseT) * 0.8;
@@ -317,4 +375,4 @@ renderer.setAnimationLoop((now) => {
 });
 
 // Für Tests im Browser
-window.__museum = { player, viewArt, leaveView, showInfo, hung, camera };
+window.__museum = { player, viewArt, leaveView, showInfo, hung, camera, museum };

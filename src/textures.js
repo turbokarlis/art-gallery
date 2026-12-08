@@ -200,11 +200,18 @@ export function fabricNormal() {
 }
 
 /** Schrift auf einer Tafel (z. B. Saalname über der Tür). */
-export function textSign(text, { w = 512, h = 128, bg = '#241a13', fg = '#d8b56a', font = '600 64px Georgia, "Times New Roman", serif', spacing = 12 } = {}) {
+export function textSign(text, { w = 512, h = 128, bg = '#241a13', fg = '#d8b56a', size = 64, family = 'Georgia, "Times New Roman", serif', spacing = 12 } = {}) {
   const [c, x] = canvas(w, h);
   x.fillStyle = bg; x.fillRect(0, 0, w, h);
-  x.fillStyle = fg; x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle';
-  if ('letterSpacing' in x) x.letterSpacing = spacing + 'px';
+  x.fillStyle = fg; x.textAlign = 'center'; x.textBaseline = 'middle';
+  // Lange Namen werden kleiner geschrieben, damit sie auf die Tafel passen
+  let sp = spacing;
+  for (; size > 20; size -= 2) {
+    sp = spacing * size / 64;
+    x.font = `600 ${size}px ${family}`;
+    if ('letterSpacing' in x) x.letterSpacing = sp + 'px';
+    if (x.measureText(text).width <= w - 56) break;
+  }
   x.fillText(text, w / 2, h / 2 + 4);
   return c;
 }
