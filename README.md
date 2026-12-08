@@ -1,96 +1,148 @@
-# Virtuelles Schülerkunst-Museum
+# Gallerie
 
-Ein 3D-Museum im Browser für die Kunstwerke unserer Schülerinnen und Schüler. Besucher gehen mit Tastatur und Maus durch die Räume (ohne Springen), klicken ein Bild an, um es groß zu sehen, und klicken das Schild daneben für mehr Infos.
+Gallerie is a free, open-source virtual art museum that runs in the web browser. Visitors walk through classical museum rooms in 3D and look at artworks up close. Whoever runs the museum arranges rooms and hangs works in a simple top-down editor.
 
-## Stand
+It is made for artists, art teachers and schools that want their own online museum. Most tools for presenting art online are paid subscriptions, which shuts out student artists and small schools. Gallerie aims to be a free alternative you can host yourself.
 
-Schritt 2 des Plans: ein begehbarer Saal mit acht Beispielbildern (Platzhalter).
-Die Raumgeometrie ist vorläufig und wird später durch eigene Blender-Modelle ersetzt.
+> **Note:** The user interface is currently in German only, because the first museum built with it is for a school in Austria.
 
-## Steuerung
+## Status: early development
 
-| Was | Computer | Handy |
-| --- | --- | --- |
-| Umsehen | Maus ziehen | Wischen |
-| Gehen | W A S D oder Pfeiltasten, Umschalt = schneller | Boden antippen |
-| Hingehen | Boden anklicken | Boden antippen |
-| Bild groß ansehen | Bild anklicken, nochmal klicken oder Esc = zurück | Bild antippen |
-| Infos | Schild neben dem Bild anklicken | Schild antippen |
+Gallerie is a work in progress and not ready for production yet. Things will change, and some features are still missing.
 
-## Editor (für die Lehrerin)
+### What works now
 
-Unter `/admin/` nach dem Anmelden. Links zwei Reiter, rechts der Grundriss von oben (ohne Decke).
+**For visitors**
+- A start screen with a slow, blurred flight through the museum in the background, an "about" panel and visitor settings (image quality, look sensitivity, smooth camera, control hints). Settings are saved in the browser.
+- Walking through the museum with the keyboard (W A S D or arrow keys, Shift to walk faster) and looking around with the mouse. There is no jumping. Clicking the floor walks you there and steers around benches and pedestals.
+- Clicking a painting shows it large. Clicking the plaque next to it shows the title, the artist's initials, the year and further details.
+- Eight room presets in a classical museum style (entrance hall, domed hall, grand hall, gallery, cabinets, passage and more), with framed pictures, spotlights and long benches. Doors are created automatically wherever two rooms share a wall.
 
-- **Räume**: Vorlage anklicken = Raum wird Wand an Wand neben den ausgewählten Raum gestellt. Räume im Plan ziehen = verschieben
-  (rastet auf ganze Meter ein). Wo zwei Räume Wand an Wand stehen, entsteht automatisch eine Tür. Raum anklicken = umbenennen, drehen, entfernen.
-- **Kunstwerke**: Bilder hochladen (auch mehrere oder per Ziehen auf die Seitenleiste) oder YouTube-Link einfügen.
-  Angaben: Titel, Initialen, Jahr (stehen auf dem Schild), dazu Kategorien wie Klasse. Kategorien sind frei; der Dateityp (Bild/Video) ist immer dabei.
-- **Aufhängen**: freien Platz im Plan anklicken und dann ein Werk wählen, oder ein Werk aus der Sammlung auf den Platz ziehen.
-- **Rückgängig** (Strg+Z) und **Rundgang ansehen** (3D-Vorschau direkt im Editor, auch ab einem bestimmten Raum).
+**For the museum admin (editor)**
+- A password-protected admin area at `/admin/` (one admin password, 12-hour session). The password is never stored in the code, only a salted hash kept as a Cloudflare secret.
+- A top-down floor plan without a ceiling: add rooms from the presets, move them on a grid, rename, rotate and remove them.
+- An artwork collection: upload images (several at once or by drag and drop; iPhone HEIC photos are converted to JPG in the browser) or add YouTube videos by link. Each work has a title, initials, year and free categories such as class.
+- Hanging works by clicking a free spot on a wall or dragging a work onto it, plus undo and a 3D preview of the tour right inside the editor.
 
-Gespeichert wird im Moment nur im Browser (`src/store.js`: Daten in localStorage, Bilder verkleinert in IndexedDB).
-Sobald Cloudflare eingerichtet ist, schreibt `store.js` stattdessen über `functions/api/` in R2; die öffentliche Seite liest dann von dort.
+### Known limitations
 
-Ohne Server: `npm run dev` und `http://localhost:5173/admin/` öffnen. Dann startet der Editor im **Probemodus** (ohne Passwort, nur lokal).
-`npm run build:preview` baut denselben Probemodus als eine einzige HTML-Datei (`dist-preview/preview.html`) zum Herzeigen.
+- **Saving is browser-only for now.** The editor stores the museum in the admin's own browser (localStorage for data, IndexedDB for images). Other visitors do not see those changes yet. Server storage (Cloudflare R2) is planned but not built.
+- The artworks shown by default are generated placeholder images, not real works.
+- Room geometry is built in code and is a placeholder for proper 3D models.
+- Phones and tablets work in a basic way (tap to walk, swipe to look), but are not polished yet.
+- No imprint or privacy pages yet.
 
-## Entwickeln
+### Planned
 
-```bash
-npm install
-npm run dev            # lokaler Server mit automatischem Neuladen
-npm run build          # Website für das Hosting in dist/
-npm run build:single   # alles in einer HTML-Datei (dist-single/), für schnelle Vorschauen
+- Saving the museum on the server (Cloudflare Pages Functions and R2), so everyone sees what the admin built
+- Legal pages (imprint, privacy policy) and a way to request removal of a work
+- Optional calm background music and slow visitor figures, both switchable
+- 3D sculptures (`.glb` files, for example scanned with a phone)
+- Better phone and tablet support
+
+## Tech stack
+
+- [Three.js](https://threejs.org/) for the 3D museum
+- Plain JavaScript (ES modules), HTML and CSS, no UI framework
+- [Vite](https://vitejs.dev/) for development and builds
+- [Cloudflare Pages](https://pages.cloudflare.com/) for hosting, with [Pages Functions](https://developers.cloudflare.com/pages/functions/) for the admin login (`functions/`)
+- [Wrangler](https://developers.cloudflare.com/workers/wrangler/) to run the login locally
+- [libheif-js](https://github.com/catdad-experiments/libheif-js) to convert HEIC photos in the browser
+- Cormorant Garamond font via [Fontsource](https://fontsource.org/)
+
+## Running it locally
+
+You need [Node.js](https://nodejs.org/) 18 or newer (20 or newer recommended) and Git.
+
+1. Clone the repository and install the dependencies:
+
+   ```bash
+   git clone https://github.com/turbokarlis/gallerie.git
+   cd gallerie
+   npm install
+   ```
+
+2. Start the development server:
+
+   ```bash
+   npm run dev
+   ```
+
+3. Open the museum at http://localhost:5173/.
+
+4. Open the editor at http://localhost:5173/admin/. On `localhost` it starts in a **test mode** without a password, so you can try everything. Your changes are saved in your browser.
+
+### Testing the login locally
+
+The real login runs as a Cloudflare Pages Function, so it needs Wrangler (installed with the other dependencies):
+
+1. Run `npm run passwort` and choose a password. It prints two lines, `ADMIN_PASSWORD_HASH=...` and `SESSION_SECRET=...`.
+2. Create a file named `.dev.vars` in the project folder and paste both lines into it (no spaces around `=`). This file is ignored by Git.
+3. Run `npm run dev:server` and open http://localhost:8788/admin/.
+
+### All scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Development server with live reload (museum and editor in test mode) |
+| `npm run build` | Builds the website into `dist/` for hosting |
+| `npm run preview` | Serves the built `dist/` folder locally |
+| `npm run dev:server` | Builds and runs the site with the login via Wrangler on port 8788 |
+| `npm run passwort` | Creates the password hash and session secret for the admin login |
+| `npm run build:single` | Builds the museum as one single HTML file into `dist-single/` |
+| `npm run build:preview` | Builds the editor in test mode as one single HTML file into `dist-preview/` |
+
+The placeholder images in `src/samples/` are generated with `python3 scripts/make_samples.py` (needs Pillow). You only need this if you want to change them.
+
+## Self-hosting on Cloudflare Pages
+
+Gallerie is built to run on the free tier of Cloudflare Pages.
+
+1. Fork this repository on GitHub.
+2. In the Cloudflare dashboard, go to **Workers & Pages**, create a **Pages** project and connect it to your fork.
+3. Set the build command to `npm run build` and the output folder to `dist`. Cloudflare finds the `functions/` folder on its own.
+4. On your computer, run `npm install` and then `npm run passwort` to create the two secrets.
+5. In the Pages project, open **Settings > Variables and Secrets** and add `ADMIN_PASSWORD_HASH` and `SESSION_SECRET` as secrets for production.
+6. Redeploy. Your museum is now at `https://<your-project>.pages.dev/` and the editor at `/admin/`.
+
+To change the password, repeat steps 4 to 6. All existing sessions end.
+
+Remember that the editor still saves only in your own browser (see Known limitations), so visitors will see the default museum until server storage is built.
+
+## Project structure
+
+```
+index.html          public museum page
+admin/index.html    admin area (login and editor)
+src/main.js         public site: start screen and museum
+src/viewer.js       the 3D tour (controls, close-up view), also used as preview in the editor
+src/rooms.js        room presets, automatic doors, hanging spots (no 3D code)
+src/room.js         builds a room in 3D (walls, ceiling, benches, ...)
+src/museum.js       puts all rooms together
+src/artworks.js     frames, plaques and spotlights
+src/player.js       walking, collisions, click-to-walk
+src/store.js        loading and saving (browser storage for now)
+src/editor/         the editor
+src/start.js        start screen, about panel and settings
+functions/          Cloudflare Pages Functions for the admin login
+scripts/            password tool and placeholder image generator
+docs/               German guide and the development history with old room versions
 ```
 
-Die Beispielbilder in `src/samples/` werden mit `python3 scripts/make_samples.py` erzeugt.
+More documentation (in German): [docs/anleitung.md](docs/anleitung.md) is a guide for the museum admin and setup, and [docs/Entwicklung.md](docs/Entwicklung.md) shows how the rooms evolved, with screenshots of every earlier version.
 
-## Aufbau
+## Contributing
 
-- `src/main.js`: Öffentliche Seite, lädt die gespeicherten Daten und startet den Rundgang
-- `src/viewer.js`: Der 3D-Rundgang (Maus/Touch/Tastatur, Betrachtungsmodus), auch als Vorschau im Editor
-- `src/store.js`: Speichern und Laden (Grundriss, Sammlung, Kategorien, Hängungen, Bilder)
-- `src/editor/`: Der Editor (Grundriss, Sammlung, Aufhängen)
-- `src/rooms.js`: Raum-Vorlagen, automatische Türen, Hängeplätze (ohne 3D, damit auch der Editor sie kennt)
-- `src/room.js`: Der Saal (glatte Wände, Sockel, Absperrung, Gesims, Kassettendecke, Durchgang, Sofas, Hängeplätze)
-- `src/artworks.js`: Bild mit Goldrahmen, Schild und Spot aufhängen
-- `src/player.js`: Gehen, Kollision, weiches Hingleiten
-- `src/textures.js`: Prozedurale Texturen und das Schild
-- `src/data.js`: Beispielwerke (Platzhalter, bis echte Werke hochgeladen sind)
+Contributions are welcome, whether you are an experienced developer, a student, or an art teacher with ideas.
 
-## Verwaltung (Anmeldung für die Lehrerin)
+- **Found a bug or have an idea?** [Open an issue](https://github.com/turbokarlis/gallerie/issues) and describe what you expected and what happened. Screenshots help a lot.
+- **Want to change code?** Fork the repository, create a branch, make your change and open a pull request. Please keep pull requests small and focused, and describe what you changed and how you tested it.
+- For larger changes, please open an issue first so we can talk about the idea before you spend time on it.
 
-Das Museum selbst ist öffentlich. Nur die Verwaltung unter `/admin/` braucht ein Passwort.
-Das Passwort steht nirgends im Code: Cloudflare speichert nur einen Fingerabdruck davon als Geheimnis.
-Nach dem Anmelden bleibt man 12 Stunden angemeldet (oder bis „Abmelden“).
+Code comments and the user interface are currently in German. Issues and pull requests in English or German are both fine.
 
-### Einmalig einrichten (Karlis)
+## License
 
-1. **Seite bei Cloudflare anlegen** (kostenlos): dash.cloudflare.com → Workers & Pages → Erstellen → Pages → Mit Git verbinden → `turbokarlis/gallerie` wählen.
-   Build-Befehl `npm run build`, Ausgabeordner `dist`. Den Ordner `functions/` findet Cloudflare von selbst.
-2. **Passwort festlegen**: im Projektordner `npm install` und dann `npm run passwort` ausführen.
-   Ein langes Passwort ausdenken (mind. 12 Zeichen, z. B. vier zufällige Wörter). Das Programm zeigt zwei Zeilen an.
-3. **Geheimnisse eintragen**: Cloudflare → Workers & Pages → gallerie → Einstellungen → Variablen und Geheimnisse →
-   beide Zeilen (`ADMIN_PASSWORD_HASH` und `SESSION_SECRET`) als Typ **Geheimnis** für „Produktion“ anlegen.
-4. **Neu bereitstellen**: Bereitstellungen → beim neuesten Eintrag „Erneut bereitstellen“.
-5. Testen: `https://<deine-seite>.pages.dev/admin/` öffnen und anmelden. Diesen Link der Lehrerin als Lesezeichen geben.
+Gallerie is released under the [MIT License](LICENSE). You can use, change and share it freely, including for your own school or gallery.
 
-**Passwort ändern oder vergessen:** Schritte 2 bis 4 wiederholen. Das alte Passwort gilt dann nicht mehr und alle laufenden Anmeldungen werden beendet.
-
-### Lokal testen
-
-```bash
-npm run passwort        # die zwei Zeilen ohne Leerzeichen um "=" in die Datei .dev.vars schreiben
-npm run dev:server      # baut die Seite und startet sie mit Anmeldung auf http://localhost:8788/admin/
-```
-
-`npm run dev` startet nur das Museum, ohne Anmeldung. `.dev.vars` wird nie hochgeladen.
-
-### Für spätere Editor-Funktionen
-
-Jede Schnittstelle, die etwas ändert (Bilder hochladen, Räume speichern …), kommt nach `functions/api/` und beginnt mit
-`const denied = await requireAdmin(context); if (denied) return denied;` aus `functions/_lib/auth.js`.
-
-## Entwicklung
-
-Wie das Museum entstanden ist, mit Bildern aller früheren Raum-Versionen: [docs/Entwicklung.md](docs/Entwicklung.md)
+Artworks that people upload to their own museum belong to their creators and are not covered by this license.
