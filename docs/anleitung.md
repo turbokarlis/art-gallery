@@ -66,11 +66,11 @@ Nach dem Anmelden bleibt man 12 Stunden angemeldet (oder bis „Abmelden“).
 
 ### Einmalig einrichten (Karlis)
 
-1. **Seite bei Cloudflare anlegen** (kostenlos): dash.cloudflare.com → Workers & Pages → Erstellen → Pages → Mit Git verbinden → `turbokarlis/gallerie` wählen.
+1. **Seite bei Cloudflare anlegen** (kostenlos): dash.cloudflare.com → Workers & Pages → Erstellen → Pages → Mit Git verbinden → `turbokarlis/art-gallery` wählen.
    Build-Befehl `npm run build`, Ausgabeordner `dist`. Den Ordner `functions/` findet Cloudflare von selbst.
 2. **Passwort festlegen**: im Projektordner `npm install` und dann `npm run passwort` ausführen.
    Ein langes Passwort ausdenken (mind. 12 Zeichen, z. B. vier zufällige Wörter). Das Programm zeigt zwei Zeilen an.
-3. **Geheimnisse eintragen**: Cloudflare → Workers & Pages → gallerie → Einstellungen → Variablen und Geheimnisse →
+3. **Geheimnisse eintragen**: Cloudflare → Workers & Pages → art-gallery → Einstellungen → Variablen und Geheimnisse →
    beide Zeilen (`ADMIN_PASSWORD_HASH` und `SESSION_SECRET`) als Typ **Geheimnis** für „Produktion“ anlegen.
 4. **Neu bereitstellen**: Bereitstellungen → beim neuesten Eintrag „Erneut bereitstellen“.
 5. Testen: `https://<deine-seite>.pages.dev/admin/` öffnen und anmelden. Diesen Link der Lehrerin als Lesezeichen geben.

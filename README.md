@@ -57,8 +57,8 @@ You need [Node.js](https://nodejs.org/) 18 or newer (20 or newer recommended) an
 1. Clone the repository and install the dependencies:
 
    ```bash
-   git clone https://github.com/turbokarlis/gallerie.git
-   cd gallerie
+   git clone https://github.com/turbokarlis/art-gallery.git
+   cd art-gallery
    npm install
    ```
 
@@ -135,7 +135,7 @@ More documentation (in German): [docs/anleitung.md](docs/anleitung.md) is a guid
 
 Contributions are welcome, whether you are an experienced developer, a student, or an art teacher with ideas.
 
-- **Found a bug or have an idea?** [Open an issue](https://github.com/turbokarlis/gallerie/issues) and describe what you expected and what happened. Screenshots help a lot.
+- **Found a bug or have an idea?** [Open an issue](https://github.com/turbokarlis/art-gallery/issues) and describe what you expected and what happened. Screenshots help a lot.
 - **Want to change code?** Fork the repository, create a branch, make your change and open a pull request. Please keep pull requests small and focused, and describe what you changed and how you tested it.
 - For larger changes, please open an issue first so we can talk about the idea before you spend time on it.
 

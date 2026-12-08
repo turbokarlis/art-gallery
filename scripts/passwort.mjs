@@ -38,7 +38,7 @@ const hash = await hashPassword(pw);
 const secret = Buffer.from(webcrypto.getRandomValues(new Uint8Array(32))).toString('base64url');
 
 console.log(`
-In Cloudflare unter  Workers & Pages → gallerie → Einstellungen → Variablen und Geheimnisse
+In Cloudflare unter  Workers & Pages → art-gallery → Einstellungen → Variablen und Geheimnisse
 diese zwei Einträge als Typ „Geheimnis“ (Secret) anlegen:
 
   ADMIN_PASSWORD_HASH = ${hash}
