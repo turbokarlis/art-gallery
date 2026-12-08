@@ -36,3 +36,7 @@ Die Beispielbilder in `src/samples/` werden mit `python3 scripts/make_samples.py
 - `src/player.js`: Gehen, Kollision, weiches Hingleiten
 - `src/textures.js`: Prozedurale Texturen und das Schild
 - `src/data.js`: Beispielwerke (später aus der Kunstwerk-Sammlung)
+
+## Entwicklung
+
+Wie das Museum entstanden ist, mit Bildern aller früheren Raum-Versionen: [docs/Entwicklung.md](docs/Entwicklung.md)
