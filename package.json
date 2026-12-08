@@ -6,7 +6,9 @@
     "dev": "vite",
     "build": "vite build",
     "build:single": "vite build --mode single",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "dev:server": "vite build && wrangler pages dev dist",
+    "passwort": "node scripts/passwort.mjs"
   },
   "repository": {
     "type": "git",
@@ -24,7 +26,8 @@
   },
   "devDependencies": {
     "vite": "^5.4.11",
-    "vite-plugin-singlefile": "^2.0.3"
+    "vite-plugin-singlefile": "^2.0.3",
+    "wrangler": "^3.114.17"
   },
   "private": true,
   "type": "module"
