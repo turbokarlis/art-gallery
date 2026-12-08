@@ -16,10 +16,21 @@ function loadTexture(url, renderer) {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
       return tex;
-    }));
+    }).catch(() => fallbackTexture()));
   }
   return textures.get(url);
 }
+/** Ersatz, falls ein Bild nicht geladen werden kann (z. B. Vorschaubild eines Videos). */
+function fallbackTexture() {
+  const c = document.createElement('canvas');
+  c.width = 640; c.height = 360;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 360);
+  g.addColorStop(0, '#2b2326'); g.addColorStop(1, '#15100f');
+  x.fillStyle = g; x.fillRect(0, 0, 640, 360);
+  return new THREE.CanvasTexture(c);
+}
+
 let goldMat;
 const wireMat = new THREE.MeshStandardMaterial({ color: 0x8a8780, roughness: 0.35, metalness: 1 });
 const lampBody = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.45, metalness: 0.6 });
@@ -65,6 +76,7 @@ export async function hang(scene, renderer, art, slot, catLabel, key = art.id) {
   g.position.set(slot.x, 0, slot.z);
   g.rotation.y = Math.atan2(slot.nx, slot.nz);
 
+  const pickablesExtra = [];
   const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.75, clearcoat: 0.35, clearcoatRoughness: 0.4 }));
   pic.position.set(0, cy, 0.045);
 
@@ -94,6 +106,19 @@ export async function hang(scene, renderer, art, slot, catLabel, key = art.id) {
   g.add(plBack);
 
   g.add(back, pic, frame, pl);
+
+  // Videos: Abspiel-Zeichen auf dem Vorschaubild (das Video selbst läuft in den Infos)
+  if (art.kind === 'video') {
+    const r = Math.min(w, h) * 0.16;
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 40), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.55 }));
+    disc.position.set(0, cy, 0.05);
+    const tri = new THREE.Shape();
+    tri.moveTo(-r * 0.32, -r * 0.45); tri.lineTo(r * 0.5, 0); tri.lineTo(-r * 0.32, r * 0.45); tri.closePath();
+    const play = new THREE.Mesh(new THREE.ShapeGeometry(tri), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    play.position.set(0, cy, 0.052);
+    g.add(disc, play);
+    pickablesExtra.push(disc, play);
+  }
 
   // Zwei feine Drähte von der Bilderschiene unter dem Gesims zum Rahmen
   const top = cy + h / 2 + FRAME;
@@ -127,7 +152,7 @@ export async function hang(scene, renderer, art, slot, catLabel, key = art.id) {
   // Das Licht selbst kommt aus einem gemeinsamen Vorrat an Strahlern (siehe main.js)
   const light = { pos: g.localToWorld(lampPos.clone()), aim: g.localToWorld(aim.clone()), angle: Math.min(0.55, spread) };
 
-  const pickables = [pic, back, ...frame.children];
+  const pickables = [pic, back, ...frame.children, ...pickablesExtra];
   pickables.forEach((m) => { m.userData.artId = key; m.userData.kind = 'art'; });
   pl.userData.artId = key; pl.userData.kind = 'info';
   pickables.push(pl);

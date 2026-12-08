@@ -1,0 +1,1151 @@
+// Der Editor für die Lehrerin, in vier klaren Schritten:
+//   1. Räume anordnen   2. Werke sammeln   3. Aufhängen   4. Ansehen
+// Jeder Schritt zeigt nur, was man dafür braucht, und sagt oben in einem Satz, was zu tun ist.
+import '../style.css';
+import './editor.css';
+import { ROOM_TYPES, WALL_COLORS, WALL, DOOR_W, planLayout, octChamfer } from '../rooms.js';
+import {
+  loadData, saveData, putImage, isHeic, imageSrc, prepareImage, cleanupImages, newId,
+  youtubeId, youtubeThumb, defaultData, KIND_LABEL,
+} from '../store.js';
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+const WALL_NAMES = { N: 'Nordwand', O: 'Ostwand', S: 'Südwand', W: 'Westwand', NO: 'Wand Nordost', SO: 'Wand Südost', SW: 'Wand Südwest', NW: 'Wand Nordwest' };
+const STEPS = [
+  { id: 1, label: 'Räume anordnen', title: 'Schritt 1: Räume anordnen', lead: 'Stellen Sie das Museum aus fertigen Räumen zusammen. Wo zwei Räume aneinanderstoßen, entsteht von selbst eine Tür.' },
+  { id: 2, label: 'Werke sammeln', title: 'Schritt 2: Werke sammeln', lead: 'Laden Sie die Bilder der Schülerinnen und Schüler hoch und tragen Sie Titel, Initialen und Jahr ein.' },
+  { id: 3, label: 'Aufhängen', title: 'Schritt 3: Aufhängen', lead: 'Wählen Sie links ein Werk und klicken Sie dann im Raum auf einen freien Platz an der Wand.' },
+  { id: 4, label: 'Ansehen', title: 'Schritt 4: Ansehen', lead: 'Gehen Sie durch Ihr Museum, so wie es die Besucher sehen werden.' },
+];
+const WELCOME_KEY = 'gallerie:editor:willkommen';
+
+// ---------- kleine Helfer ----------
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  setAttrs(el, attrs);
+  append(el, kids);
+  return el;
+}
+function sv(tag, attrs = {}, ...kids) {
+  const el = document.createElementNS(SVGNS, tag);
+  setAttrs(el, attrs);
+  append(el, kids);
+  return el;
+}
+function append(el, kids) {
+  for (const k of kids.flat(Infinity)) if (k != null && k !== false) el.append(k.nodeType ? k : String(k));
+}
+function setAttrs(el, attrs) {
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value' && 'value' in el) el.value = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+}
+const hex = (n) => '#' + n.toString(16).padStart(6, '0');
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* egal */ } },
+};
+
+
+// Schlichte Linien-Symbole im Stil der Systemsymbole (eigene Zeichnungen)
+const ICONS = {
+  rooms: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
+  works: 'M4 5h16v14H4zM4 15l4.5-4.5 4 4 2.5-2.5 5 5M15.5 9.5a1.5 1.5 0 1 0 0-.01',
+  hang: 'M12 3v3M7 6h10l-5-3zM5 9h14v11H5zM8 12h8v5H8z',
+  view: 'M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  undo: 'M9 7H4V2M4.5 7A8.5 8.5 0 1 1 6 18',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.3 2.4c-.5.2-.8.7-.8 1.2v.9M12 17v.01',
+  upload: 'M12 16V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
+  play: 'M8 5.5v13l10.5-6.5z',
+  logout: 'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l4-4-4-4M14 12H4',
+  check: 'M5 12.5l4.5 4.5L19 7',
+  'chevron-left': 'M15 5l-7 7 7 7',
+  'chevron-right': 'M9 5l7 7-7 7',
+  'chevron-down': 'M6 9l6 6 6-6',
+};
+function icon(name, size = 18) {
+  return sv('svg', { class: 'ed-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, sv('path', { d: ICONS[name] }));
+}
+const STEP_ICONS = { 1: 'rooms', 2: 'works', 3: 'hang', 4: 'view' };
+const STEP_SHORT = { 1: 'Räume', 2: 'Werke', 3: 'Aufhängen', 4: 'Ansehen' };
+
+/** "Lena Maier" -> "L. M." (auf dem Schild stehen nur Initialen) */
+export function toInitials(s) {
+  const words = (s || '').trim().split(/[\s.]+/).filter(Boolean);
+  return words.map((w) => w[0].toUpperCase() + '.').join(' ');
+}
+
+/**
+ * Startet den Editor.
+ * @param {{ mode: 'probe'|'online', onLogout?: () => void }} opts
+ */
+export function startEditor(opts) {
+  document.body.className = 'editor';
+  // Stile, die im <body> gelandet sind (z. B. wenn die Seite in eine andere eingebettet wird),
+  // erst in den <head> holen, sonst würde das Leeren des body sie mitlöschen.
+  for (const el of document.body.querySelectorAll('style, link[rel="stylesheet"]')) document.head.appendChild(el);
+  document.body.replaceChildren();
+
+  let data = loadData();
+  let layout = planLayout(data.rooms);
+  const undoStack = [];
+
+  // Zustand der Oberfläche
+  let step = 1;
+  let selRoom = null;        // Schritt 1: ausgewählter Raum
+  let confirmRemove = false;
+  let hangRoom = null;       // Schritt 3: Raum, der groß gezeigt wird
+  let pickArt = null;        // Schritt 3: Werk, das gerade aufgehängt werden soll
+  let pickSlot = null;       // Schritt 3: angeklickter Platz
+  let editArt = null;        // Schritt 2: Werk, dessen Angaben offen sind
+  let showCats = false;
+  let videoForm = false;
+  let filter = { q: '', chip: 'alle' };
+  let hangFilter = { q: '', onlyFree: true };
+
+  // ---------- Grundgerüst ----------
+  const statusEl = h('span', { class: 'ed-status', 'aria-live': 'polite' });
+  const undoBtn = h('button', { class: 'ed-tool', onclick: undo, title: 'Rückgängig (Strg+Z)', 'aria-label': 'Rückgängig' }, icon('undo'));
+  const helpBtn = h('button', { class: 'ed-tool', onclick: () => showWelcome(), title: 'Hilfe', 'aria-label': 'Hilfe' }, icon('help'));
+  const logoutBtn = opts.mode === 'online' ? h('button', { class: 'ed-tool', onclick: () => opts.onLogout?.(), title: 'Abmelden', 'aria-label': 'Abmelden' }, icon('logout')) : null;
+  const stepper = h('nav', { class: 'ed-steps', 'aria-label': 'Schritte' });
+  const stage = h('main', { class: 'ed-stage' });
+  const toastEl = h('div', { class: 'ed-toast', role: 'status', 'aria-live': 'polite' });
+
+  document.body.append(
+    h('header', { class: 'ed-top' },
+      h('div', { class: 'ed-brand' }, h('span', { class: 'ed-name' }, 'Museum'),
+        h('span', { class: 'ed-badge', title: opts.mode === 'probe'
+          ? 'Alles wird nur in diesem Browser gespeichert. Besucher sehen davon noch nichts.'
+          : 'Änderungen werden vorerst nur in diesem Browser gespeichert, bis die Online-Speicherung eingerichtet ist.' },
+        opts.mode === 'probe' ? 'Probemodus' : 'Noch nicht online')),
+      stepper,
+      h('div', { class: 'ed-topactions' }, statusEl, undoBtn, helpBtn, logoutBtn)),
+    stage,
+    toastEl,
+  );
+
+  // ---------- Speichern, Rückgängig ----------
+  let saveTimer = 0;
+  function scheduleSave() {
+    clearTimeout(saveTimer);
+    statusEl.textContent = 'Speichert …';
+    statusEl.className = 'ed-status';
+    saveTimer = setTimeout(() => {
+      const ok = saveData(data);
+      statusEl.textContent = ok ? '✓ Gespeichert' : '⚠ Nicht gespeichert';
+      statusEl.className = 'ed-status' + (ok ? '' : ' bad');
+      statusEl.title = ok ? '' : 'Dieser Browser lässt kein Speichern zu (privates Fenster?).';
+    }, 250);
+  }
+  const snapshot = () => JSON.stringify(data);
+  function pushUndo(snap = snapshot()) {
+    if (undoStack[undoStack.length - 1] === snap) return;
+    undoStack.push(snap);
+    if (undoStack.length > 60) undoStack.shift();
+    undoBtn.disabled = false;
+  }
+  function undo() {
+    const snap = undoStack.pop();
+    if (!snap) return;
+    data = JSON.parse(snap);
+    undoBtn.disabled = !undoStack.length;
+    if (selRoom && !data.rooms.some((r) => r.id === selRoom)) selRoom = null;
+    if (editArt && !data.artworks.some((a) => a.id === editArt)) editArt = null;
+    pickArt = null; pickSlot = null;
+    refresh();
+    toast('Letzte Änderung zurückgenommen.');
+  }
+  undoBtn.disabled = true;
+
+  /** Ändert die Daten mit Rückgängig-Möglichkeit, prüft die Hängeplätze, speichert und zeichnet neu. */
+  function commit(fn) {
+    pushUndo();
+    fn();
+    refresh();
+  }
+  function refresh() {
+    layout = planLayout(data.rooms);
+    const lost = reconcile();
+    if (lost.length) toast(`${plural(lost.length, 'Werk wurde', 'Werke wurden')} abgehängt, weil der Platz weggefallen ist (z. B. durch eine neue Tür). Sie bleiben in der Sammlung.`, 6000);
+    scheduleSave();
+    render();
+  }
+  /** Entfernt Hängungen auf Plätzen, die es nicht mehr gibt, und Verweise auf gelöschte Werke. */
+  function reconcile() {
+    const keys = new Set(layout.slots.map((s) => s.key));
+    const ids = new Set(data.artworks.map((a) => a.id));
+    const lost = [];
+    for (const [k, id] of Object.entries(data.hangings)) {
+      if (!ids.has(id)) delete data.hangings[k];
+      else if (!keys.has(k)) { lost.push(id); delete data.hangings[k]; }
+    }
+    return lost;
+  }
+
+  let toastTimer = 0;
+  function toast(msg, ms = 3800) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+  }
+
+  // ---------- Abfragen ----------
+  const roomOf = (id) => data.rooms.find((r) => r.id === id);
+  const placedRoom = (id) => layout.rooms.find((r) => r.id === id);
+  const artOf = (id) => data.artworks.find((a) => a.id === id);
+  const slotOf = (key) => layout.slots.find((s) => s.key === key);
+  const slotOfArt = (artId) => {
+    const key = Object.keys(data.hangings).find((k) => data.hangings[k] === artId);
+    return key ? slotOf(key) : null;
+  };
+  const roomName = (id) => placedRoom(id)?.name || '';
+  const slotLabel = (s) => {
+    const sameWall = layout.slots.filter((q) => q.room === s.room && q.wall === s.wall);
+    const n = sameWall.findIndex((q) => q.key === s.key) + 1;
+    return `${roomName(s.room)}, ${WALL_NAMES[s.wall] || 'Wand'}${sameWall.length > 1 ? ` (Platz ${n})` : ''}`;
+  };
+  const missingInfo = (a) => !a.title || !a.initials || !a.year;
+  const artLine = (a) => [a.initials, a.year].filter(Boolean).join(', ');
+
+  const thumbs = new Map();
+  function thumbUrl(art) {
+    if (art.kind === 'video' && art.youtube) return youtubeThumb(art.youtube);
+    const ref = art.thumb || art.image;
+    if (thumbs.has(ref)) return thumbs.get(ref);
+    thumbs.set(ref, '');
+    imageSrc(ref).then((url) => { thumbs.set(ref, url); if (url) render(); });
+    return '';
+  }
+  const thumbEl = (a, cls = 'ed-thumb') => {
+    const url = thumbUrl(a);
+    return h('span', { class: cls }, url ? h('img', { src: url, alt: '', draggable: 'false' }) : h('span', { class: 'ed-thumb-empty' }, '🖼'), a.kind === 'video' && h('span', { class: 'ed-play' }, '▶'));
+  };
+
+  // ======================================================================
+  // Rahmen: Schritte
+  // ======================================================================
+  function goStep(n) {
+    step = n;
+    pickArt = null; pickSlot = null; confirmRemove = false;
+    if (n === 3 && (!hangRoom || !placedRoom(hangRoom))) hangRoom = layout.rooms[0]?.id || null;
+    if (n === 1 || n === 3) needFit = true;
+    render();
+    window.scrollTo(0, 0);
+  }
+  function renderStepper() {
+    const counts = {
+      1: plural(data.rooms.length, 'Raum', 'Räume'),
+      2: plural(data.artworks.length, 'Werk', 'Werke'),
+      3: `${Object.keys(data.hangings).length} hängen`,
+      4: 'Rundgang',
+    };
+    stepper.replaceChildren(...STEPS.map((s) => h('button', {
+      class: 'ed-step' + (s.id === step ? ' on' : ''), 'aria-current': s.id === step ? 'step' : null, title: `${s.label} · ${counts[s.id]}`,
+      onclick: () => goStep(s.id),
+    }, icon(STEP_ICONS[s.id], 16), h('span', { class: 'ed-step-label' }, STEP_SHORT[s.id]))));
+  }
+  function intro() {
+    const s = STEPS[step - 1];
+    return h('div', { class: 'ed-intro' }, h('span', { class: 'ed-intro-step' }, `Schritt ${s.id} von 4`), h('h1', {}, s.label), h('p', {}, s.lead));
+  }
+
+  let needFit = true;
+  function render() {
+    renderStepper();
+    const scrollers = [...stage.querySelectorAll('[data-keep-scroll]')].map((el) => [el.dataset.keepScroll, el.scrollTop]);
+    if (step === 1) renderRooms();
+    else if (step === 2) renderWorks();
+    else if (step === 3) renderHang();
+    else renderView();
+    for (const [k, top] of scrollers) { const el = stage.querySelector(`[data-keep-scroll="${k}"]`); if (el) el.scrollTop = top; }
+  }
+
+  // ======================================================================
+  // Schritt 1: Räume
+  // ======================================================================
+  function renderRooms() {
+    const plan = planView({ mode: 'rooms' });
+    const r = selRoom && placedRoom(selRoom);
+    const side = h('aside', { class: 'ed-side', 'data-keep-scroll': 'rooms' },
+      intro(),
+      r ? roomCard(r) : h('div', { class: 'ed-howto' },
+        h('h2', {}, 'So geht’s'),
+        h('ol', {},
+          h('li', {}, 'Unten eine Raumvorlage anklicken: Der Raum wird neben einen bestehenden gestellt.'),
+          h('li', {}, 'Einen Raum im Plan ', h('b', {}, 'anklicken'), ', um ihn zu benennen, zu drehen oder zu entfernen.'),
+          h('li', {}, 'Einen Raum mit gedrückter Maustaste ', h('b', {}, 'ziehen'), ', um ihn zu verschieben.'))),
+      h('h2', { class: 'ed-h' }, 'Raum hinzufügen'),
+      h('div', { class: 'ed-presets' }, Object.entries(ROOM_TYPES).map(([type, t]) =>
+        h('button', { class: 'ed-preset', onclick: () => addRoom(type) },
+          presetIcon(t),
+          h('span', { class: 'ed-preset-name' }, t.label),
+          h('span', { class: 'ed-preset-size' }, `${t.w} × ${t.d} m`),
+          h('span', { class: 'ed-preset-add', 'aria-hidden': 'true' }, '+')))),
+    );
+    stage.replaceChildren(h('div', { class: 'ed-split' }, side, plan.el));
+    plan.draw();
+  }
+
+  function roomCard(r) {
+    const src = roomOf(r.id);
+    const t = ROOM_TYPES[r.type];
+    const slots = layout.slots.filter((s) => s.room === r.id);
+    const used = slots.filter((s) => data.hangings[s.key]).length;
+    let before = null;
+    const noDoor = data.rooms.length > 1 && !r.doors.length;
+    return h('section', { class: 'ed-card ed-selected' },
+      h('div', { class: 'ed-card-head' },
+        h('span', { class: 'ed-tag' }, 'Ausgewählter Raum'),
+        h('button', { class: 'ed-x', 'aria-label': 'Auswahl aufheben', onclick: () => { selRoom = null; confirmRemove = false; render(); } }, '×')),
+      h('label', { class: 'ed-label', for: 'roomName' }, 'Name (steht über der Tür)'),
+      h('input', {
+        id: 'roomName', class: 'ed-input ed-input-big', value: src.name, maxlength: 40,
+        onfocus: () => { before = snapshot(); },
+        oninput: (e) => { src.name = e.target.value; layout = planLayout(data.rooms); planRef?.draw(); scheduleSave(); },
+        onchange: () => { if (before && before !== snapshot()) pushUndo(before); before = null; },
+        onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
+      }),
+      h('dl', { class: 'ed-facts' },
+        h('dt', {}, 'Vorlage'), h('dd', {}, `${t.label}, ${r.w} × ${r.d} m`),
+        h('dt', {}, 'Türen'), h('dd', {}, r.doors.length ? r.doors.map((d) => d.other.name).join(', ') : 'keine'),
+        h('dt', {}, 'Plätze'), h('dd', {}, `${used} von ${slots.length} belegt`)),
+      noDoor && h('p', { class: 'ed-warn' }, 'Dieser Raum hat keine Tür. Ziehen Sie ihn direkt an einen anderen Raum.'),
+      h('div', { class: 'ed-row' },
+        t.w !== t.d && h('button', { class: 'ed-btn', onclick: () => turnRoom(r.id) }, '⟳ Drehen'),
+        h('button', { class: 'ed-btn ed-danger', onclick: () => { confirmRemove = true; render(); } }, 'Entfernen')),
+      confirmRemove && h('div', { class: 'ed-confirm' },
+        h('p', {}, `„${r.name}“ wirklich entfernen?` + (used ? ` ${plural(used, 'Werk kommt', 'Werke kommen')} zurück in die Sammlung.` : '')),
+        h('div', { class: 'ed-row' },
+          h('button', { class: 'ed-btn ed-danger-solid', onclick: () => removeRoom(r.id) }, 'Ja, entfernen'),
+          h('button', { class: 'ed-btn', onclick: () => { confirmRemove = false; render(); } }, 'Abbrechen'))));
+  }
+
+  function presetIcon(t) {
+    const s = 30 / Math.max(t.w, t.d);
+    const w = t.w * s, d = t.d * s;
+    const fill = hex(WALL_COLORS[t.color]);
+    const shape = t.octagon
+      ? sv('polygon', { points: octPoints(18, 18, w / 2).map((p) => p.join(',')).join(' '), fill })
+      : sv('rect', { x: 18 - w / 2, y: 18 - d / 2, width: w, height: d, rx: 1, fill });
+    return sv('svg', { viewBox: '0 0 36 36', width: 36, height: 36, 'aria-hidden': 'true', class: 'ed-preset-icon' }, shape);
+  }
+
+  function addRoom(type) {
+    const t = ROOM_TYPES[type];
+    const same = data.rooms.filter((r) => r.type === type).length;
+    const room = { id: `${type}-${newId().slice(-5)}`, type, name: same ? `${t.label} ${same + 1}` : t.label, x: 0, z: 0 };
+    const spot = findSpot(room);
+    Object.assign(room, spot.pos);
+    commit(() => data.rooms.push(room));
+    selRoom = room.id;
+    planRef?.reveal(placedRoom(room.id));
+    render();
+    toast(spot.touching ? `„${room.name}“ hinzugefügt und per Tür verbunden.` : `„${room.name}“ hinzugefügt. Ziehen Sie ihn an einen anderen Raum, damit eine Tür entsteht.`, 5000);
+  }
+  /** Sucht einen freien Platz Wand an Wand neben dem ausgewählten (oder einem anderen) Raum. */
+  function findSpot(room) {
+    const t = ROOM_TYPES[room.type];
+    const others = layout.rooms;
+    if (!others.length) return { pos: { x: 0, z: 0 }, touching: false };
+    const order = [placedRoom(selRoom), ...others.slice().reverse()].filter(Boolean);
+    for (const o of order) {
+      for (const turned of [false, true]) {
+        const w = turned ? t.d : t.w, d = turned ? t.w : t.d;
+        const cands = [
+          { x: o.x1 + WALL + w / 2, z: o.z }, { x: o.x0 - WALL - w / 2, z: o.z },
+          { x: o.x, z: o.z1 + WALL + d / 2 }, { x: o.x, z: o.z0 - WALL - d / 2 },
+        ];
+        for (const c of cands) {
+          const pos = snapPos({ ...c, w, d });
+          const test = planLayout([...data.rooms, { ...room, ...pos, turned }]);
+          const mine = test.rooms[test.rooms.length - 1];
+          if (!test.overlaps.length && mine.doors.length) return { pos: { ...pos, turned: turned || undefined }, touching: true };
+        }
+      }
+    }
+    const maxX = Math.max(...others.map((r) => r.x1));
+    const minZ = Math.min(...others.map((r) => r.z0));
+    return { pos: snapPos({ x: maxX + 4 + t.w / 2, z: minZ + t.d / 2, w: t.w, d: t.d }), touching: false };
+  }
+  /** Rastet die Raumkanten auf ganze Meter ein; so stehen Räume genau eine Mauerstärke auseinander. */
+  function snapPos({ x, z, w, d }) {
+    return { x: Math.round(x - w / 2) + w / 2, z: Math.round(z - d / 2) + d / 2 };
+  }
+  function turnRoom(id) {
+    const r = roomOf(id);
+    const pr = planLayout(data.rooms.map((q) => (q.id === id ? { ...q, turned: !q.turned } : q))).rooms.find((q) => q.id === id);
+    const pos = snapPos(pr);
+    const test = planLayout(data.rooms.map((q) => (q.id === id ? { ...q, turned: !q.turned, ...pos } : q)));
+    if (test.overlaps.some((p) => p.includes(id))) { toast('Gedreht würde der Raum einen anderen überlappen. Bitte erst etwas Platz schaffen.'); return; }
+    commit(() => { r.turned = !r.turned || undefined; Object.assign(r, pos); });
+    toast(`„${r.name}“ gedreht.`);
+  }
+  function removeRoom(id) {
+    const name = roomOf(id).name;
+    commit(() => { data.rooms = data.rooms.filter((r) => r.id !== id); });
+    selRoom = null; confirmRemove = false;
+    render();
+    toast(`„${name}“ entfernt. Mit „Rückgängig“ kommt er zurück.`);
+  }
+
+  // ======================================================================
+  // Schritt 2: Werke
+  // ======================================================================
+  function renderWorks() {
+    const fileInput = h('input', { type: 'file', accept: 'image/*,.heic,.heif', multiple: true, hidden: true, onchange: (e) => upload([...e.target.files]) });
+    const drop = h('div', {
+      class: 'ed-drop', role: 'button', tabindex: '0',
+      onclick: () => fileInput.click(),
+      onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } },
+      ondragover: (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); drop.classList.add('over'); } },
+      ondragleave: () => drop.classList.remove('over'),
+      ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); upload([...e.dataTransfer.files]); },
+    },
+    h('span', { class: 'ed-drop-icon' }, icon('upload', 28)),
+    h('span', { class: 'ed-drop-title' }, 'Bilder hochladen'),
+    h('span', { class: 'ed-drop-sub' }, 'Hier klicken oder Bilddateien hierher ziehen. Mehrere auf einmal gehen auch.'),
+    fileInput);
+
+    const examples = data.artworks.filter((a) => a.example);
+    const search = h('input', {
+      class: 'ed-input', type: 'search', placeholder: 'Suchen nach Titel, Initialen, Jahr …', value: filter.q, 'aria-label': 'Suchen',
+      oninput: (e) => { filter.q = e.target.value; drawGrid(); },
+    });
+    const grid = h('div', { class: 'ed-grid' });
+    const count = h('p', { class: 'ed-count' });
+    function drawGrid() {
+      const list = filtered();
+      count.textContent = list.length === data.artworks.length ? plural(list.length, 'Werk', 'Werke') : `${list.length} von ${data.artworks.length} Werken`;
+      grid.replaceChildren(...(list.length ? list.map(artCard) : [h('p', { class: 'ed-empty' },
+        data.artworks.length ? 'Kein Werk passt zu Suche oder Filter.' : 'Noch keine Werke. Laden Sie oben die ersten Bilder hoch.')]));
+    }
+    drawGrid();
+
+    const page = h('div', { class: 'ed-page', 'data-keep-scroll': 'works' },
+      h('div', { class: 'ed-page-inner' },
+        intro(),
+        h('div', { class: 'ed-addrow' },
+          drop,
+          h('div', { class: 'ed-video-col' },
+            videoForm ? videoFormEl() : h('button', { class: 'ed-videobtn', onclick: () => { videoForm = true; render(); } },
+              h('span', { class: 'ed-drop-icon' }, icon('play', 28)),
+              h('span', { class: 'ed-drop-title' }, 'Video hinzufügen'),
+              h('span', { class: 'ed-drop-sub' }, 'Mit einem Link zu YouTube')))),
+        examples.length > 0 && h('div', { class: 'ed-note' },
+          h('span', {}, `Die ${examples.length} Beispielbilder sind nur Platzhalter.`),
+          h('button', { class: 'ed-btn', onclick: () => {
+            commit(() => { data.artworks = data.artworks.filter((a) => !a.example); });
+            editArt = null;
+            render();
+            toast('Beispielbilder entfernt. Mit „Rückgängig“ kommen sie zurück.');
+          } }, 'Alle Beispielbilder entfernen')),
+        h('div', { class: 'ed-toolbar' }, h('div', { class: 'ed-toolbar-row' }, search, h('button', { class: 'ed-btn', onclick: () => { showCats = true; editArt = null; render(); } }, 'Kategorien …')), chipsEl()),
+        count,
+        grid));
+
+    const drawer = editArt && artOf(editArt) ? detailsDrawer(artOf(editArt)) : showCats ? categoriesDrawer() : null;
+    stage.replaceChildren(h('div', { class: 'ed-works' + (drawer ? ' with-drawer' : '') }, page, drawer));
+  }
+
+  function chipsEl() {
+    const base = [['alle', 'Alle'], ['frei', 'Noch nicht aufgehängt'], ['fehlt', 'Angaben fehlen'], ['kind:bild', 'Bilder'], ['kind:video', 'Videos']];
+    const groups = [h('div', { class: 'ed-chips' }, base.map(([id, label]) => chip(id, label)))];
+    for (const c of data.categories) {
+      const values = [...new Set(data.artworks.map((a) => a.tags?.[c.id]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
+      if (values.length) groups.push(h('div', { class: 'ed-chips' }, h('span', { class: 'ed-chiplabel' }, c.name), values.map((v) => chip(`tag:${c.id}:${v}`, v))));
+    }
+    return h('div', { class: 'ed-filters' }, groups);
+  }
+  function chip(id, label) {
+    const on = filter.chip === id;
+    return h('button', { class: 'ed-chip' + (on ? ' on' : ''), 'aria-pressed': String(on), onclick: () => { filter.chip = on && id !== 'alle' ? 'alle' : id; render(); } }, label);
+  }
+  function filtered() {
+    const q = filter.q.trim().toLowerCase();
+    const hungIds = new Set(Object.values(data.hangings));
+    const c = filter.chip;
+    return data.artworks.filter((a) => {
+      if (c === 'frei' && hungIds.has(a.id)) return false;
+      if (c === 'fehlt' && !missingInfo(a)) return false;
+      if (c.startsWith('kind:') && a.kind !== c.slice(5)) return false;
+      if (c.startsWith('tag:')) { const [, cat, ...v] = c.split(':'); if (a.tags?.[cat] !== v.join(':')) return false; }
+      if (q && ![a.title, a.initials, a.year, a.medium, a.description, ...Object.values(a.tags || {})].join(' ').toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+  function artCard(a) {
+    const slot = slotOfArt(a.id);
+    return h('button', { class: 'ed-art' + (editArt === a.id ? ' on' : ''), onclick: () => { editArt = a.id; showCats = false; videoForm = false; render(); } },
+      thumbEl(a),
+      h('span', { class: 'ed-art-body' },
+        h('span', { class: 'ed-art-title' }, a.title || 'Ohne Titel'),
+        h('span', { class: 'ed-art-meta' }, artLine(a) || '–'),
+        missingInfo(a)
+          ? h('span', { class: 'ed-pill warn' }, 'Angaben fehlen')
+          : slot ? h('span', { class: 'ed-pill ok' }, `Hängt: ${roomName(slot.room)}`) : h('span', { class: 'ed-pill' }, 'Nicht aufgehängt')));
+  }
+
+  function videoFormEl() {
+    const err = h('p', { class: 'ed-warn', hidden: true });
+    return h('form', {
+      class: 'ed-card ed-videoform', onsubmit: (e) => {
+        e.preventDefault();
+        const f = e.target.elements;
+        const id = youtubeId(f.ytlink.value);
+        if (!id) { err.textContent = 'Das ist kein YouTube-Link. Bitte den Link aus der Adresszeile oder von „Teilen“ einfügen.'; err.hidden = false; return; }
+        const art = { id: newId(), kind: 'video', youtube: id, title: f.yttitle.value.trim(), initials: '', year: String(new Date().getFullYear()), image: youtubeThumb(id), tags: {} };
+        commit(() => data.artworks.unshift(art));
+        videoForm = false; editArt = art.id; filter.chip = 'alle';
+        render();
+        toast('Video hinzugefügt. Bitte rechts Initialen und Jahr ergänzen.');
+      },
+    },
+    h('label', { class: 'ed-label', for: 'ytlink' }, 'Link zum YouTube-Video'),
+    h('input', { id: 'ytlink', name: 'ytlink', class: 'ed-input', placeholder: 'https://www.youtube.com/watch?v=…', required: true }),
+    h('label', { class: 'ed-label', for: 'yttitle' }, 'Titel'),
+    h('input', { id: 'yttitle', name: 'yttitle', class: 'ed-input', placeholder: 'z. B. Trickfilm der 3B' }),
+    err,
+    h('p', { class: 'ed-small' }, 'Tipp: Das Video bei YouTube als „Nicht gelistet“ hochladen. Dann findet es nur, wer den Link hat.'),
+    h('div', { class: 'ed-row' },
+      h('button', { class: 'ed-btn ed-primary', type: 'submit' }, 'Video hinzufügen'),
+      h('button', { class: 'ed-btn', type: 'button', onclick: () => { videoForm = false; render(); } }, 'Abbrechen')));
+  }
+
+  async function upload(files) {
+    files = files.filter((f) => f.type.startsWith('image/') || isHeic(f));
+    if (!files.length) { toast('Bitte Bilddateien wählen (JPG, PNG oder iPhone-Fotos).'); return; }
+    toast(files.length === 1 ? 'Bild wird geladen …' : `${files.length} Bilder werden geladen …`, 60000);
+    const added = [];
+    for (const [i, f] of files.entries()) {
+      const count = files.length > 1 ? `Bild ${i + 1} von ${files.length}` : 'Bild';
+      toast(isHeic(f) ? `${count}: iPhone-Foto wird umgewandelt, das dauert ein paar Sekunden …` : `${count} wird geladen …`, 60000);
+      try {
+        const { full, thumb } = await prepareImage(f);
+        const image = await putImage(full);
+        const th = await putImage(thumb);
+        const title = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+        added.push({ id: newId(), kind: 'bild', title, initials: '', year: String(new Date().getFullYear()), image, thumb: th, tags: {} });
+      } catch (e) {
+        toast(`„${f.name}“: ${e.message}`, 6000);
+      }
+    }
+    if (!added.length) return;
+    commit(() => data.artworks.unshift(...added));
+    filter.chip = 'alle';
+    editArt = added[0].id;
+    if (step !== 2) step = 2;
+    render();
+    toast(added.length === 1 ? 'Bild hinzugefügt. Bitte rechts Titel, Initialen und Jahr prüfen.' : `${added.length} Bilder hinzugefügt. Bitte bei jedem Titel, Initialen und Jahr ergänzen („Angaben fehlen“).`, 6000);
+  }
+
+  function detailsDrawer(a) {
+    const slot = slotOfArt(a.id);
+    let before = null;
+    const track = { onfocus: () => { before = snapshot(); }, onchange: () => { if (before && before !== snapshot()) pushUndo(before); before = null; } };
+    const field = (label, key, attrs = {}, tag = 'input') => {
+      const id = `f-${key}`;
+      return h('div', { class: 'ed-field' },
+        h('label', { class: 'ed-label', for: id }, label),
+        h(tag, {
+          id, class: 'ed-input', value: a[key] || '', ...attrs, ...track,
+          oninput: (e) => { a[key] = e.target.value; scheduleSave(); updateCard(); },
+          onchange: (e) => {
+            if (key === 'initials' && /[a-zäöüß]{2}/i.test(e.target.value)) { a.initials = toInitials(e.target.value); e.target.value = a.initials; scheduleSave(); toast('Auf dem Schild stehen nur Initialen.'); }
+            track.onchange();
+            updateCard();
+          },
+        }));
+    };
+    const tagField = (c) => {
+      const id = `t-${c.id}`, listId = `dl-${c.id}`;
+      const values = [...new Set(data.artworks.map((x) => x.tags?.[c.id]).filter(Boolean))];
+      return h('div', { class: 'ed-field' },
+        h('label', { class: 'ed-label', for: id }, c.name),
+        h('input', {
+          id, class: 'ed-input', value: a.tags?.[c.id] || '', list: listId, ...track,
+          oninput: (e) => { a.tags ||= {}; const v = e.target.value.trim(); if (v) a.tags[c.id] = v; else delete a.tags[c.id]; scheduleSave(); },
+        }),
+        h('datalist', { id: listId }, values.map((v) => h('option', { value: v }))));
+    };
+    // Vorschau des Schilds, ändert sich beim Tippen mit
+    const plaque = h('div', { class: 'ed-plaque', 'aria-label': 'So sieht das Schild aus' });
+    function updateCard() {
+      plaque.replaceChildren(h('span', { class: 'ed-plaque-title' }, a.title || 'Ohne Titel'), h('span', { class: 'ed-plaque-line' }, artLine(a) || 'Initialen, Jahr'));
+      const card = stage.querySelector('.ed-art.on');
+      if (card) {
+        card.querySelector('.ed-art-title').textContent = a.title || 'Ohne Titel';
+        card.querySelector('.ed-art-meta').textContent = artLine(a) || '–';
+      }
+    }
+    updateCard();
+
+    let confirmDel = false;
+    const delBox = h('div');
+    const renderDel = () => delBox.replaceChildren(confirmDel
+      ? h('div', { class: 'ed-confirm' }, h('p', {}, `„${a.title || 'Ohne Titel'}“ endgültig löschen?`),
+        h('div', { class: 'ed-row' },
+          h('button', { class: 'ed-btn ed-danger-solid', onclick: () => {
+            const title = a.title || 'Ohne Titel';
+            commit(() => { data.artworks = data.artworks.filter((x) => x.id !== a.id); });
+            editArt = null; render(); cleanupLater();
+            toast(`„${title}“ gelöscht. Mit „Rückgängig“ kommt es zurück.`);
+          } }, 'Ja, löschen'),
+          h('button', { class: 'ed-btn', onclick: () => { confirmDel = false; renderDel(); } }, 'Abbrechen')))
+      : h('button', { class: 'ed-btn ed-danger', onclick: () => { confirmDel = true; renderDel(); } }, 'Werk löschen'));
+    renderDel();
+
+    return h('aside', { class: 'ed-drawer', 'aria-label': 'Angaben zum Werk' },
+      h('div', { class: 'ed-drawer-head' },
+        h('h2', {}, 'Angaben zum Werk'),
+        h('button', { class: 'ed-x', 'aria-label': 'Schließen', onclick: () => { editArt = null; render(); } }, '×')),
+      h('div', { class: 'ed-drawer-body' },
+        h('div', { class: 'ed-detail-img' }, thumbEl(a, 'ed-detail-thumb')),
+        a.example && h('p', { class: 'ed-small' }, 'Beispielbild (Platzhalter)'),
+        h('div', { class: 'ed-plaque-wrap' }, h('span', { class: 'ed-small' }, 'Schild im Museum:'), plaque),
+        field('Titel', 'title', { maxlength: 80 }),
+        h('div', { class: 'ed-two' },
+          field('Initialen', 'initials', { placeholder: 'z. B. L. M.', maxlength: 14 }),
+          field('Jahr', 'year', { inputmode: 'numeric', maxlength: 4, placeholder: '2026' })),
+        data.categories.map(tagField),
+        h('div', { class: 'ed-two' },
+          field('Technik (optional)', 'medium', { placeholder: 'z. B. Acryl' }),
+          field('Größe (optional)', 'size', { placeholder: 'z. B. 50 × 70 cm' })),
+        field('Beschreibung (optional)', 'description', { rows: 4 }, 'textarea'),
+        h('p', { class: 'ed-small' }, `Art: ${KIND_LABEL[a.kind]} (wird automatisch erkannt)`),
+        h('div', { class: 'ed-card ed-where' },
+          slot
+            ? [h('p', {}, 'Hängt in ', h('b', {}, slotLabel(slot)), '.'),
+              h('button', { class: 'ed-btn', onclick: () => { hangRoom = slot.room; pickArt = null; pickSlot = slot.key; goStepKeep(3); } }, 'Im Raum zeigen')]
+            : [h('p', {}, 'Hängt noch nicht im Museum.'),
+              h('button', { class: 'ed-btn ed-primary', onclick: () => { pickArt = a.id; goStepKeep(3); } }, 'Jetzt aufhängen →')]),
+        delBox));
+  }
+  /** Wechselt den Schritt, behält aber die gerade gewählte Aktion (Werk oder Platz). */
+  function goStepKeep(n) {
+    const pa = pickArt, ps = pickSlot;
+    goStep(n);
+    pickArt = pa; pickSlot = ps;
+    if (ps) hangRoom = slotOf(ps)?.room || hangRoom;
+    needFit = true;
+    render();
+  }
+
+  let cleanupT = 0;
+  function cleanupLater() { clearTimeout(cleanupT); cleanupT = setTimeout(() => cleanupImages(data), 120000); }
+
+  function categoriesDrawer() {
+    let before = null;
+    return h('aside', { class: 'ed-drawer', 'aria-label': 'Kategorien' },
+      h('div', { class: 'ed-drawer-head' },
+        h('h2', {}, 'Kategorien'),
+        h('button', { class: 'ed-x', 'aria-label': 'Schließen', onclick: () => { showCats = false; render(); } }, '×')),
+      h('div', { class: 'ed-drawer-body' },
+        h('p', { class: 'ed-help' }, 'Mit Kategorien lässt sich die Sammlung ordnen und filtern, z. B. nach Klasse, Thema oder Schuljahr. Bei jedem Werk trägt man dann einen Wert ein.'),
+        h('p', { class: 'ed-small' }, 'Die Art (Bild oder Video) ist immer dabei und wird automatisch erkannt.'),
+        data.categories.map((c) => h('div', { class: 'ed-row ed-catrow' },
+          h('input', {
+            class: 'ed-input', value: c.name, 'aria-label': 'Name der Kategorie', maxlength: 30,
+            onfocus: () => { before = snapshot(); },
+            oninput: (e) => { c.name = e.target.value; scheduleSave(); },
+            onchange: () => { if (before && before !== snapshot()) pushUndo(before); before = null; render(); },
+          }),
+          h('button', { class: 'ed-btn ed-danger', onclick: () => {
+            commit(() => { data.categories = data.categories.filter((x) => x !== c); for (const a of data.artworks) if (a.tags) delete a.tags[c.id]; });
+            toast(`Kategorie „${c.name}“ entfernt.`);
+          } }, 'Entfernen'))),
+        h('form', {
+          class: 'ed-row', onsubmit: (e) => {
+            e.preventDefault();
+            const name = e.target.elements.cat.value.trim();
+            if (!name) return;
+            commit(() => data.categories.push({ id: newId(), name }));
+            toast(`Kategorie „${name}“ angelegt. Sie erscheint jetzt bei jedem Werk.`);
+          },
+        }, h('input', { class: 'ed-input', name: 'cat', placeholder: 'z. B. Thema', maxlength: 30, 'aria-label': 'Neue Kategorie' }), h('button', { class: 'ed-btn ed-primary', type: 'submit' }, 'Anlegen'))));
+  }
+
+  // ======================================================================
+  // Schritt 3: Aufhängen
+  // ======================================================================
+  function renderHang() {
+    if (!layout.rooms.length) {
+      stage.replaceChildren(h('div', { class: 'ed-page' }, h('div', { class: 'ed-page-inner' }, intro(),
+        h('p', { class: 'ed-empty' }, 'Es gibt noch keine Räume. ', h('button', { class: 'ed-link', onclick: () => goStep(1) }, 'Zuerst Räume anordnen')))));
+      return;
+    }
+    if (!placedRoom(hangRoom)) hangRoom = layout.rooms[0].id;
+
+    // Links: Werke zum Aufhängen
+    const hungIds = new Set(Object.values(data.hangings));
+    const q = hangFilter.q.trim().toLowerCase();
+    const list = data.artworks.filter((a) => (!hangFilter.onlyFree || !hungIds.has(a.id) || a.id === pickArt)
+      && (!q || [a.title, a.initials, a.year, ...Object.values(a.tags || {})].join(' ').toLowerCase().includes(q)));
+    const side = h('aside', { class: 'ed-side', 'data-keep-scroll': 'hang' },
+      intro(),
+      h('div', { class: 'ed-howto' },
+        h('ol', {},
+          h('li', { class: pickArt ? 'done' : 'now' }, 'Unten ein Werk anklicken'),
+          h('li', { class: pickArt ? 'now' : '' }, 'Im Raum rechts einen freien Platz (', h('span', { class: 'ed-freebox' }, '+'), ') anklicken'))),
+      h('input', { class: 'ed-input ed-hangsearch', type: 'search', placeholder: 'Werk suchen …', value: hangFilter.q, 'aria-label': 'Werk suchen', oninput: (e) => { hangFilter.q = e.target.value; const pos = e.target.selectionStart; render(); const n = stage.querySelector('.ed-hangsearch'); n.focus(); n.setSelectionRange(pos, pos); } }),
+      h('label', { class: 'ed-check' }, h('input', { type: 'checkbox', checked: hangFilter.onlyFree, onchange: (e) => { hangFilter.onlyFree = e.target.checked; render(); } }), 'Nur Werke zeigen, die noch nicht hängen'),
+      h('div', { class: 'ed-list' }, list.length ? list.map((a) => {
+        const slot = slotOfArt(a.id);
+        return h('button', {
+          class: 'ed-listitem' + (pickArt === a.id ? ' on' : ''), draggable: 'true', 'aria-pressed': String(pickArt === a.id),
+          onclick: () => {
+            if (pickSlot && !data.hangings[pickSlot]) { hangArt(a.id, pickSlot); return; }
+            pickArt = pickArt === a.id ? null : a.id; pickSlot = null; render();
+          },
+          ondragstart: (e) => { e.dataTransfer.setData('text/x-art', a.id); e.dataTransfer.effectAllowed = 'move'; document.body.classList.add('ed-dragging-art'); },
+          ondragend: () => document.body.classList.remove('ed-dragging-art'),
+        },
+        thumbEl(a, 'ed-listthumb'),
+        h('span', { class: 'ed-listtext' },
+          h('span', { class: 'ed-art-title' }, a.title || 'Ohne Titel'),
+          h('span', { class: 'ed-art-meta' }, slot ? `hängt: ${roomName(slot.room)}` : artLine(a) || '–')));
+      }) : h('p', { class: 'ed-empty' }, data.artworks.length ? 'Alle Werke hängen schon. Haken oben entfernen, um alle zu sehen.' : 'Noch keine Werke. ', !data.artworks.length && h('button', { class: 'ed-link', onclick: () => goStep(2) }, 'Werke hochladen'))),
+    );
+
+    // Rechts: Raumwahl, Plan, Statusleiste
+    const roomNav = roomNavigator();
+    const plan = planView({ mode: 'hang' });
+    const statusBar = hangStatus();
+    stage.replaceChildren(h('div', { class: 'ed-split' }, side, h('div', { class: 'ed-hangmain' }, roomNav, h('div', { class: 'ed-hangplan' }, plan.el, miniMap()), statusBar)));
+    plan.draw();
+  }
+
+  // Raumwechsel beim Aufhängen: Pfeile, Auswahlliste und ein kleiner Grundriss zum Anklicken
+  function showRoom(id) { if (!id || id === hangRoom) return; hangRoom = id; pickSlot = null; needFit = true; render(); }
+  function roomStats(id) {
+    const slots = layout.slots.filter((s) => s.room === id);
+    const used = slots.filter((s) => data.hangings[s.key]).length;
+    return { total: slots.length, used, free: slots.length - used };
+  }
+  function roomNavigator() {
+    const rooms = layout.rooms;
+    const i = Math.max(0, rooms.findIndex((r) => r.id === hangRoom));
+    const r = rooms[i];
+    const st = roomStats(r.id);
+    const go = (d) => showRoom(rooms[(i + d + rooms.length) % rooms.length].id);
+    return h('div', { class: 'ed-roomnav' },
+      h('button', { class: 'ed-btn ed-roomnav-arrow', 'aria-label': 'Vorheriger Raum', title: 'Vorheriger Raum', disabled: rooms.length < 2, onclick: () => go(-1) }, icon('chevron-left', 18)),
+      h('label', { class: 'ed-roomnav-pick' },
+        h('span', { class: 'ed-swatch', style: `background:${hex(WALL_COLORS[r.color])}` }),
+        h('select', { class: 'ed-roomnav-select', 'aria-label': 'Raum wählen', onchange: (e) => showRoom(e.target.value) },
+          rooms.map((q) => { const s = roomStats(q.id); return h('option', { value: q.id, selected: q.id === r.id }, `${q.name}  ·  ${s.free} frei`); })),
+        icon('chevron-down', 14)),
+      h('button', { class: 'ed-btn ed-roomnav-arrow', 'aria-label': 'Nächster Raum', title: 'Nächster Raum', disabled: rooms.length < 2, onclick: () => go(1) }, icon('chevron-right', 18)),
+      h('span', { class: 'ed-roomnav-meta' }, `Raum ${i + 1} von ${rooms.length} · ${st.used} von ${st.total} Plätzen belegt`));
+  }
+  function miniMap() {
+    const rs = layout.rooms;
+    if (rs.length < 2) return null;
+    const m = 2;
+    const x0 = Math.min(...rs.map((r) => r.x0)) - m, x1 = Math.max(...rs.map((r) => r.x1)) + m;
+    const z0 = Math.min(...rs.map((r) => r.z0)) - m, z1 = Math.max(...rs.map((r) => r.z1)) + m;
+    const svgEl = sv('svg', { class: 'ed-minimap-svg', viewBox: `${x0} ${z0} ${x1 - x0} ${z1 - z0}`, role: 'group', 'aria-label': 'Grundriss: Raum anklicken, um ihn zu zeigen' });
+    for (const r of rs) {
+      const st = roomStats(r.id);
+      const shape = r.octagon ? sv('polygon', { points: octPoints(r.x, r.z, r.w / 2).join(' ') }) : sv('rect', { x: r.x0, y: r.z0, width: r.w, height: r.d });
+      shape.setAttribute('class', 'ed-mm-room' + (r.id === hangRoom ? ' on' : '') + (st.total && !st.free ? ' full' : ''));
+      shape.style.setProperty('--wall', hex(WALL_COLORS[r.color]));
+      const g = sv('g', { class: 'ed-mm-item', tabindex: '0', role: 'button', 'aria-label': `${r.name}, ${st.free} frei` }, shape, sv('title', {}, `${r.name}: ${st.used} von ${st.total} belegt`));
+      g.addEventListener('click', () => showRoom(r.id));
+      g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showRoom(r.id); } });
+      svgEl.append(g);
+    }
+    return h('div', { class: 'ed-minimap' }, h('div', { class: 'ed-minimap-title' }, 'Alle Räume'), svgEl);
+  }
+
+  function hangStatus() {
+    const bar = h('div', { class: 'ed-statusbar' });
+    if (pickArt && artOf(pickArt)) {
+      const a = artOf(pickArt);
+      bar.classList.add('active');
+      bar.append(thumbEl(a, 'ed-listthumb'),
+        h('span', { class: 'ed-statusbar-text' }, h('b', {}, `„${a.title || 'Ohne Titel'}“ ausgewählt. `), 'Klicken Sie jetzt im Raum auf einen freien Platz.'),
+        h('button', { class: 'ed-btn', onclick: () => { pickArt = null; render(); } }, 'Abbrechen'));
+    } else if (pickSlot && slotOf(pickSlot)) {
+      const s = slotOf(pickSlot);
+      const a = artOf(data.hangings[pickSlot]);
+      bar.classList.add('active');
+      if (a) {
+        bar.append(thumbEl(a, 'ed-listthumb'),
+          h('span', { class: 'ed-statusbar-text' }, h('b', {}, `„${a.title || 'Ohne Titel'}“`), ` hängt hier (${slotLabel(s)}).`),
+          h('button', { class: 'ed-btn', onclick: () => { editArt = a.id; goStep(2); } }, 'Angaben ändern'),
+          h('button', { class: 'ed-btn', onclick: () => { const t = a.title; unhang(a.id); pickSlot = null; render(); toast(`„${t || 'Ohne Titel'}“ abgehängt. Es bleibt in der Sammlung.`); } }, 'Abhängen'),
+          h('button', { class: 'ed-x', 'aria-label': 'Auswahl aufheben', onclick: () => { pickSlot = null; render(); } }, '×'));
+      } else {
+        bar.append(h('span', { class: 'ed-statusbar-text' }, h('b', {}, `Freier Platz: ${slotLabel(s)}. `), 'Klicken Sie links auf das Werk, das hier hängen soll.'),
+          h('button', { class: 'ed-btn', onclick: () => { pickSlot = null; render(); } }, 'Abbrechen'));
+      }
+    } else {
+      const r = placedRoom(hangRoom);
+      const slots = layout.slots.filter((s) => s.room === hangRoom);
+      const used = slots.filter((s) => data.hangings[s.key]).length;
+      bar.append(h('span', { class: 'ed-statusbar-text' }, h('b', {}, r?.name), ` · ${used} von ${slots.length} Plätzen belegt. Bilder ziehen oder anklicken; ein Platz mit Bild zeigt beim Anklicken, was dort hängt.`));
+    }
+    return bar;
+  }
+
+  function hangArt(artId, slotKey) {
+    const art = artOf(artId);
+    const slot = slotOf(slotKey);
+    if (!art || !slot) return;
+    const prev = data.hangings[slotKey];
+    commit(() => {
+      for (const [k, id] of Object.entries(data.hangings)) if (id === artId) delete data.hangings[k];
+      data.hangings[slotKey] = artId;
+    });
+    pickArt = null; pickSlot = null;
+    flash = slotKey;
+    render();
+    const replaced = prev && prev !== artId ? artOf(prev) : null;
+    toast(`✓ „${art.title || 'Ohne Titel'}“ hängt jetzt: ${slotLabel(slot)}.` + (replaced ? ` „${replaced.title}“ ist zurück in der Sammlung.` : ''));
+  }
+  function unhang(artId) {
+    commit(() => { for (const [k, id] of Object.entries(data.hangings)) if (id === artId) delete data.hangings[k]; });
+  }
+  let flash = null;
+
+  // ======================================================================
+  // Schritt 4: Ansehen
+  // ======================================================================
+  function renderView() {
+    const hungIds = new Set(Object.values(data.hangings));
+    const noDoor = data.rooms.length > 1 ? layout.rooms.filter((r) => !r.doors.length) : [];
+    const missing = data.artworks.filter(missingInfo);
+    const unhung = data.artworks.filter((a) => !hungIds.has(a.id));
+    const todos = [
+      ...noDoor.map((r) => ({ text: `„${r.name}“ hat keine Tür. Besucher kommen nicht hinein.`, go: () => { selRoom = r.id; goStep(1); }, label: 'Zu den Räumen' })),
+      missing.length && { text: `${plural(missing.length, 'Werk hat', 'Werke haben')} noch keinen Titel, keine Initialen oder kein Jahr.`, go: () => { filter.chip = 'fehlt'; goStep(2); }, label: 'Ergänzen' },
+      unhung.length && { text: `${plural(unhung.length, 'Werk hängt', 'Werke hängen')} noch nicht im Museum.`, go: () => { hangFilter.onlyFree = true; goStep(3); }, label: 'Aufhängen' },
+    ].filter(Boolean);
+    const startSel = h('select', { class: 'ed-input', id: 'tourStart', 'aria-label': 'Startraum' },
+      layout.rooms.map((r) => h('option', { value: r.id }, r.name)));
+    const start = layout.rooms.find((r) => r.type === 'eingang') || layout.rooms[0];
+    if (start) startSel.value = start.id;
+
+    stage.replaceChildren(h('div', { class: 'ed-page' }, h('div', { class: 'ed-page-inner ed-narrow' },
+      intro(),
+      h('div', { class: 'ed-summary' },
+        h('div', {}, h('span', { class: 'ed-big' }, data.rooms.length), h('span', {}, data.rooms.length === 1 ? 'Raum' : 'Räume')),
+        h('div', {}, h('span', { class: 'ed-big' }, data.artworks.length), h('span', {}, data.artworks.length === 1 ? 'Werk' : 'Werke')),
+        h('div', {}, h('span', { class: 'ed-big' }, hungIds.size), h('span', {}, 'hängen'))),
+      h('div', { class: 'ed-card ed-tourcard' },
+        h('label', { class: 'ed-label', for: 'tourStart' }, 'Rundgang beginnt in'),
+        h('div', { class: 'ed-row' }, startSel,
+          h('button', { class: 'ed-btn ed-primary ed-btn-big', disabled: !layout.rooms.length, onclick: () => openTour(startSel.value) }, '▶ Rundgang starten')),
+        h('p', { class: 'ed-small' }, 'Im Rundgang: mit der Maus ziehen zum Umsehen, W A S D oder Boden anklicken zum Gehen, Bild anklicken zum Vergrößern. Oben links geht es zurück zum Editor.')),
+      h('h2', { class: 'ed-h' }, todos.length ? 'Noch zu erledigen' : 'Alles erledigt'),
+      todos.length
+        ? h('ul', { class: 'ed-todos' }, todos.map((t) => h('li', {}, h('span', {}, t.text), h('button', { class: 'ed-btn', onclick: t.go }, t.label + ' →'))))
+        : h('p', { class: 'ed-help' }, 'Alle Räume haben Türen und alle Werke hängen mit vollständigen Angaben.'))));
+  }
+
+  let tour = null;
+  async function openTour(startRoom) {
+    if (!data.rooms.length) { toast('Erst einen Raum hinzufügen.'); return; }
+    const { startMuseum } = await import('../viewer.js');
+    const box = h('div', { id: 'app', class: 'ed-tour' });
+    document.body.append(box);
+    const close = () => { tour?.stop(); box.remove(); tour = null; };
+    tour = startMuseum(box, structuredClone(data), { startRoom, onExit: close });
+  }
+
+  // ======================================================================
+  // Grundriss (Schritt 1: ganzes Museum, Schritt 3: ein Raum groß)
+  // ======================================================================
+  let view = null;
+  let planRef = null;
+  let drag = null;
+
+  function planView({ mode }) {
+    const svg = sv('svg', { class: 'ed-plan', 'aria-label': mode === 'rooms' ? 'Grundriss des Museums von oben' : 'Raum von oben mit Plätzen an den Wänden' });
+    const zoom = h('div', { class: 'ed-zoom', role: 'group', 'aria-label': 'Ansicht' },
+      h('button', { 'aria-label': 'Weiter weg', title: 'Weiter weg', onclick: () => zoomBy(1.35) }, '−'),
+      h('button', { 'aria-label': 'Näher heran', title: 'Näher heran', onclick: () => zoomBy(1 / 1.35) }, '+'),
+      h('button', { class: 'ed-zoom-fit', onclick: () => { fit(); draw(); } }, mode === 'rooms' ? 'Alles zeigen' : 'Ganzer Raum'));
+    const hint = mode === 'rooms' && h('div', { class: 'ed-planhint' }, data.rooms.length
+      ? 'Raum anklicken = auswählen · Raum ziehen = verschieben · Mausrad = zoomen'
+      : 'Fangen Sie links mit einer Eingangshalle an.');
+    const el = h('section', { class: 'ed-planwrap' + (mode === 'hang' ? ' hang' : '') }, svg, zoom, hint);
+
+    function fit() {
+      const rs = mode === 'hang' ? [placedRoom(hangRoom)].filter(Boolean) : layout.rooms;
+      if (!rs.length) { view = { x: -20, y: -15, w: 40, h: 30 }; return; }
+      const m = mode === 'hang' ? 1.6 : 4;
+      const x0 = Math.min(...rs.map((r) => r.x0)) - m, x1 = Math.max(...rs.map((r) => r.x1)) + m;
+      const z0 = Math.min(...rs.map((r) => r.z0)) - m, z1 = Math.max(...rs.map((r) => r.z1)) + m;
+      view = { x: x0, y: z0, w: x1 - x0, h: z1 - z0 };
+      // Beim Aufhängen liegt der kleine Grundriss über dem Plan: den Raum daneben zeigen
+      const rect = svg.getBoundingClientRect();
+      const mini = mode === 'hang' && el.parentElement?.querySelector('.ed-minimap');
+      if (mini && rect.width && rect.height) {
+        // breit: Grundriss oben links, Raum rechts daneben; schmal: Grundriss unten, Raum darüber
+        const below = mini.offsetTop > rect.height / 3;
+        const padL = below ? 0 : mini.offsetWidth + 24, padB = below ? mini.offsetHeight + 24 : 0;
+        const W = rect.width - padL, H = rect.height - padB;
+        if (W > 200 && H > 160) {
+          let w = view.w, hh = view.h;
+          if (w / hh > W / H) hh = w / (W / H); else w = hh * (W / H);
+          const cx = view.x + view.w / 2, cy = view.y + view.h / 2;
+          const ex = w * padL / W, ey = hh * padB / H;
+          view = { x: cx - w / 2 - ex, y: cy - hh / 2, w: w + ex, h: hh + ey };
+        }
+      }
+    }
+    function setViewBox() {
+      const r = svg.getBoundingClientRect();
+      const aspect = (r.width || 1) / (r.height || 1);
+      const cx = view.x + view.w / 2, cy = view.y + view.h / 2;
+      let w = view.w, hh = view.h;
+      if (w / hh > aspect) hh = w / aspect; else w = hh * aspect;
+      view = { x: cx - w / 2, y: cy - hh / 2, w, h: hh };
+      svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+    }
+    function zoomBy(k, cx = view.x + view.w / 2, cy = view.y + view.h / 2) {
+      const w = Math.min(400, Math.max(5, view.w * k));
+      const kk = w / view.w;
+      view = { x: cx - (cx - view.x) * kk, y: cy - (cy - view.y) * kk, w, h: view.h * kk };
+      draw();
+    }
+    function reveal(r) {
+      if (!r || !view) return;
+      const inView = r.x0 > view.x && r.x1 < view.x + view.w && r.z0 > view.y && r.z1 < view.y + view.h;
+      if (!inView) needFit = true;
+    }
+    function toWorld(e) {
+      const p = svg.createSVGPoint();
+      p.x = e.clientX; p.y = e.clientY;
+      const q = p.matrixTransform(svg.getScreenCTM().inverse());
+      return { x: q.x, z: q.y };
+    }
+
+    function draw() {
+      if (needFit || !view) { fit(); needFit = false; }
+      setViewBox();
+      const g = { rooms: sv('g'), doors: sv('g'), labels: sv('g', { class: 'ed-labels' }), slots: sv('g') };
+      const bad = new Set(layout.overlaps.flat());
+      for (const r of layout.rooms) {
+        const dim = mode === 'hang' && r.id !== hangRoom;
+        const outer = r.octagon ? sv('polygon', { points: octPoints(r.x, r.z, r.w / 2 + WALL / 2).join(' ') }) : sv('rect', { x: r.x0 - WALL / 2, y: r.z0 - WALL / 2, width: r.w + WALL, height: r.d + WALL });
+        outer.setAttribute('fill', hex(WALL_COLORS[r.color]));
+        outer.setAttribute('class', 'ed-wall');
+        const floor = r.octagon ? sv('polygon', { points: octPoints(r.x, r.z, r.w / 2).join(' ') }) : sv('rect', { x: r.x0, y: r.z0, width: r.w, height: r.d });
+        const sel = mode === 'rooms' && r.id === selRoom;
+        floor.setAttribute('class', 'ed-floor' + (sel ? ' sel' : '') + (bad.has(r.id) ? ' bad' : '') + (mode === 'rooms' && data.rooms.length > 1 && !r.doors.length ? ' nodoor' : ''));
+        g.rooms.append(sv('g', {
+          class: 'ed-room' + (dim ? ' dim' : '') + (mode === 'rooms' ? ' movable' : ''), 'data-room': r.id,
+        }, outer, floor, sv('title', {}, mode === 'rooms' ? `${r.name}: anklicken = auswählen, ziehen = verschieben` : dim ? `Zu „${r.name}“ wechseln` : r.name)));
+        if (mode === 'rooms' || dim) {
+          const fs = Math.max(0.6, Math.min(1.2, Math.min(r.w, r.d) / 6.5));
+          g.labels.append(sv('text', { x: r.x, y: r.z + fs * 0.35, 'font-size': fs, class: 'ed-rname' + (dim ? ' dim' : '') }, r.name));
+          if (mode === 'rooms') g.labels.append(sv('text', { x: r.x, y: r.z + fs * 1.25, 'font-size': fs * 0.55, class: 'ed-rsize' }, `${r.w} × ${r.d} m`));
+        }
+      }
+      for (const dr of layout.doors) {
+        const ns = dr.wallA === 'N' || dr.wallA === 'S';
+        const wa = { N: dr.a.z0, S: dr.a.z1, W: dr.a.x0, O: dr.a.x1 }[dr.wallA];
+        const dir = dr.wallA === 'S' || dr.wallA === 'O' ? 1 : -1;
+        const lo = Math.min(wa, wa + dir * WALL) - 0.05, len = WALL + 0.1;
+        g.doors.append(ns
+          ? sv('rect', { x: dr.at - DOOR_W / 2, y: lo, width: DOOR_W, height: len, class: 'ed-door' })
+          : sv('rect', { x: lo, y: dr.at - DOOR_W / 2, width: len, height: DOOR_W, class: 'ed-door' }));
+      }
+      if (mode === 'hang') {
+        const r = placedRoom(hangRoom);
+        // Türen in die Nachbarräume beschriften
+        for (const d of r.doors) {
+          const ns = d.wall === 'N' || d.wall === 'S';
+          const wa = { N: r.z0, S: r.z1, W: r.x0, O: r.x1 }[d.wall];
+          const dir = d.wall === 'S' || d.wall === 'O' ? 1 : -1;
+          const x = ns ? d.at : wa - dir * 0.7, z = ns ? wa - dir * 0.7 : d.at;
+          g.labels.append(sv('text', { x, y: z + 0.12, 'font-size': 0.36, class: 'ed-doorlabel' }, `Tür → ${d.other.name}`));
+        }
+        g.labels.append(sv('text', { x: r.x, y: r.z + 0.4, 'font-size': Math.min(1.3, r.w / 9), class: 'ed-rname ed-rname-big' }, r.name));
+        for (const s of layout.slots.filter((q) => q.room === hangRoom)) g.slots.append(slotEl(s));
+      }
+      svg.replaceChildren(g.rooms, g.doors, g.labels, g.slots);
+      if (flash) setTimeout(() => { flash = null; }, 1200);
+    }
+
+    function slotEl(s) {
+      const art = artOf(data.hangings[s.key]);
+      const tx = -s.nz, tz = s.nx;
+      const half = Math.min(s.maxW, 2.4) / 2;
+      const lx = s.x + s.nx * 0.12, lz = s.z + s.nz * 0.12;
+      const T = 0.95, off = 0.22 + T / 2;
+      const cx = s.x + s.nx * off, cz = s.z + s.nz * off;
+      const sel = s.key === pickSlot;
+      const cls = 'ed-slot' + (art ? ' full' : ' empty') + (sel ? ' sel' : '') + (pickArt && !art ? ' target' : '') + (flash === s.key ? ' flash' : '');
+      const g = sv('g', { class: cls, 'data-slot': s.key, tabindex: '0', role: 'button', 'aria-label': art ? `${slotLabel(s)}: ${art.title || 'Ohne Titel'}` : `${slotLabel(s)}: frei` },
+        sv('line', { x1: lx - tx * half, y1: lz - tz * half, x2: lx + tx * half, y2: lz + tz * half, class: 'ed-slotline' }),
+        sv('rect', { x: cx - T / 2, y: cz - T / 2, width: T, height: T, rx: 0.1, class: 'ed-tile' }),
+        sv('title', {}, art ? `${art.title || 'Ohne Titel'} (${artLine(art)}): anklicken für Abhängen oder Ändern` : 'Freier Platz: anklicken oder ein Werk hierher ziehen'));
+      if (art) {
+        const url = thumbUrl(art);
+        if (url) g.append(sv('image', { href: url, x: cx - T / 2 + 0.07, y: cz - T / 2 + 0.07, width: T - 0.14, height: T - 0.14, preserveAspectRatio: 'xMidYMid slice' }));
+        if (art.kind === 'video') g.append(sv('text', { x: cx, y: cz + 0.16, class: 'ed-slotplay', 'font-size': 0.45 }, '▶'));
+      } else {
+        g.append(sv('text', { x: cx, y: cz + T * 0.2, class: 'ed-plus', 'font-size': T * 0.6 }, '+'));
+      }
+      return g;
+    }
+
+    // ---------- Maus ----------
+    svg.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const slotNode = e.target.closest('[data-slot]');
+      const roomNode = e.target.closest('[data-room]');
+      if (slotNode) { drag = { kind: 'slot', key: slotNode.dataset.slot, sx: e.clientX, sy: e.clientY }; return; }
+      svg.setPointerCapture(e.pointerId);
+      if (roomNode && mode === 'rooms') {
+        const r = roomOf(roomNode.dataset.room);
+        drag = { kind: 'room', id: r.id, start: toWorld(e), ox: r.x, oz: r.z, sx: e.clientX, sy: e.clientY, moved: false, before: snapshot() };
+      } else {
+        drag = { kind: 'pan', start: { x: e.clientX, y: e.clientY }, view: { ...view }, moved: false, room: roomNode?.dataset.room };
+      }
+    });
+    let raf = false;
+    svg.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      if (drag.kind === 'pan') {
+        const k = view.w / svg.getBoundingClientRect().width;
+        const dx = e.clientX - drag.start.x, dy = e.clientY - drag.start.y;
+        if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+        view = { ...view, x: drag.view.x - dx * k, y: drag.view.y - dy * k };
+        svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+        if (drag.moved) svg.classList.add('panning');
+        return;
+      }
+      if (drag.kind !== 'room') return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
+      drag.moved = true;
+      svg.classList.add('moving');
+      const p = toWorld(e);
+      const r = roomOf(drag.id);
+      const pr = placedRoom(drag.id);
+      Object.assign(r, snapPos({ x: drag.ox + p.x - drag.start.x, z: drag.oz + p.z - drag.start.z, w: pr.w, d: pr.d }));
+      selRoom = drag.id;
+      if (!raf) { raf = true; requestAnimationFrame(() => { raf = false; layout = planLayout(data.rooms); draw(); }); }
+    });
+    function end(e) {
+      const d = drag;
+      drag = null;
+      svg.classList.remove('panning', 'moving');
+      if (!d) return;
+      const click = e.type === 'pointerup';
+      if (d.kind === 'slot') { if (click && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) slotClick(d.key); return; }
+      if (d.kind === 'pan') {
+        if (d.moved || !click) return;
+        if (mode === 'hang' && d.room && d.room !== hangRoom) { hangRoom = d.room; pickSlot = null; needFit = true; render(); return; }
+        if (mode === 'rooms' && selRoom) { selRoom = null; confirmRemove = false; render(); }
+        return;
+      }
+      // Raum
+      if (!d.moved) { selRoom = d.id; confirmRemove = false; render(); return; }
+      layout = planLayout(data.rooms);
+      const r = roomOf(d.id);
+      if (layout.overlaps.some((p) => p.includes(d.id))) {
+        r.x = d.ox; r.z = d.oz; layout = planLayout(data.rooms);
+        render();
+        toast('Räume dürfen sich nicht überlappen. Der Raum steht wieder an seinem alten Platz.');
+        return;
+      }
+      if (r.x === d.ox && r.z === d.oz) { render(); return; }
+      pushUndo(d.before);
+      refresh();
+      const pr = placedRoom(d.id);
+      toast(pr.doors.length ? `„${pr.name}“ verschoben. Türen zu: ${pr.doors.map((x) => x.other.name).join(', ')}.` : `„${pr.name}“ verschoben. Er hat jetzt keine Tür.`, 4000);
+    }
+    svg.addEventListener('pointerup', end);
+    svg.addEventListener('pointercancel', end);
+    svg.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const p = toWorld(e);
+      zoomBy(Math.exp(e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), p.x, p.z);
+    }, { passive: false });
+    svg.addEventListener('keydown', (e) => {
+      const node = e.target.closest?.('[data-slot]');
+      if (node && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); slotClick(node.dataset.slot); }
+    });
+    // Werk aus der Liste auf einen Platz ziehen
+    svg.addEventListener('dragover', (e) => {
+      const node = e.target.closest?.('[data-slot]');
+      if (node && e.dataTransfer.types.includes('text/x-art')) {
+        e.preventDefault();
+        svg.querySelectorAll('.ed-slot.over').forEach((n) => n !== node && n.classList.remove('over'));
+        node.classList.add('over');
+      }
+    });
+    svg.addEventListener('dragleave', (e) => e.target.closest?.('[data-slot]')?.classList.remove('over'));
+    svg.addEventListener('drop', (e) => {
+      const node = e.target.closest?.('[data-slot]');
+      const id = e.dataTransfer.getData('text/x-art');
+      if (!node || !id) return;
+      e.preventDefault();
+      document.body.classList.remove('ed-dragging-art');
+      hangArt(id, node.dataset.slot);
+    });
+
+    planRef = { draw, reveal };
+    return { el, draw };
+  }
+
+  function slotClick(key) {
+    if (pickArt) { hangArt(pickArt, key); return; }
+    pickSlot = pickSlot === key ? null : key;
+    render();
+  }
+
+  // ---------- Tastatur, Fenster ----------
+  addEventListener('keydown', (e) => {
+    if (tour || welcomeOpen) return;
+    if (e.target.closest?.('input, textarea, select')) return;
+    if (e.key === 'Escape') { pickArt = null; pickSlot = null; editArt = null; showCats = false; render(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+  });
+  addEventListener('resize', () => { if (step === 1 || step === 3) render(); });
+
+  // ---------- Begrüßung ----------
+  let welcomeOpen = false;
+  function showWelcome() {
+    welcomeOpen = true;
+    const close = () => { welcomeOpen = false; store.set(WELCOME_KEY, '1'); dlg.remove(); };
+    const dlg = h('div', { class: 'ed-modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'welcomeTitle' },
+      h('div', { class: 'ed-modal-card' },
+        h('span', { class: 'ed-eyebrow' }, 'Willkommen'),
+        h('h2', { id: 'welcomeTitle' }, 'So richten Sie das Museum ein'),
+        h('ol', { class: 'ed-welcome-steps' }, STEPS.map((s) => h('li', {}, h('span', { class: 'ed-welcome-icon' }, icon(STEP_ICONS[s.id], 22)), h('span', {}, h('b', {}, s.label), h('br'), s.lead)))),
+        h('p', { class: 'ed-small' }, 'Oben sehen Sie immer, in welchem Schritt Sie sind. Jede Änderung wird sofort gespeichert und lässt sich mit „Rückgängig“ zurücknehmen.'),
+        h('button', { class: 'ed-btn ed-primary ed-btn-big', onclick: close }, 'Los geht’s')));
+    dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    document.body.append(dlg);
+    dlg.querySelector('button').focus();
+  }
+
+  // ---------- Los geht's ----------
+  render();
+  statusEl.textContent = '✓ Gespeichert';
+  cleanupImages(data);
+  if (!store.get(WELCOME_KEY)) showWelcome();
+
+  // Für Tests im Browser
+  window.__editor = {
+    get data() { return data; }, get layout() { return layout; }, goStep, hangArt, addRoom, openTour,
+    reset: () => { data = defaultData(); refresh(); },
+  };
+}
+
+/** Eckpunkte eines regelmäßigen Achtecks mit Seitenabstand 2·f um (cx, cz). */
+function octPoints(cx, cz, f) {
+  const c = octChamfer(2 * f);
+  return [[-f + c, -f], [f - c, -f], [f, -f + c], [f, f - c], [f - c, f], [-f + c, f], [-f, f - c], [-f, -f + c]].map(([x, z]) => [cx + x, cz + z]);
+}

@@ -5,6 +5,24 @@ const $ = (id) => document.getElementById(id);
 const api = (path, options = {}) =>
   fetch(`/api/${path}`, { credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, ...options });
 
+// Auf dem eigenen Computer (npm run dev) gibt es keinen Anmelde-Server: dann öffnet der
+// Editor im Probemodus, der nur im Browser speichert. Online geht das nie ohne Anmeldung.
+const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+
+let editorOpen = false;
+async function openEditor(mode) {
+  if (editorOpen) return;
+  editorOpen = true;
+  const { startEditor } = await import('../editor/editor.js');
+  startEditor({
+    mode,
+    onLogout: async () => {
+      await api('logout', { method: 'POST' }).catch(() => {});
+      location.reload();
+    },
+  });
+}
+
 function show(view) {
   for (const id of ['checking', 'login', 'inside', 'setup']) $(id).hidden = id !== view;
   if (view === 'login') $('pw').focus();
@@ -18,11 +36,12 @@ async function refresh() {
     if (s.admin) {
       const until = new Date(s.expires * 1000).toLocaleString('de-AT', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
       $('until').textContent = `Die Anmeldung gilt bis ${until} Uhr.`;
-      show('inside');
+      openEditor('online');
     } else {
       show(s.ready ? 'login' : 'setup');
     }
   } catch {
+    if (LOCAL) { openEditor('probe'); return; }
     $('checking').textContent = 'Der Server ist gerade nicht erreichbar. Bitte später nochmal versuchen.';
     show('checking');
   }
@@ -38,7 +57,9 @@ $('login').addEventListener('submit', async (e) => {
     const res = await api('login', { method: 'POST', body: JSON.stringify({ password: $('pw').value }) });
     if (res.ok) {
       $('pw').value = '';
-      await refresh();
+      await $('openEditor').addEventListener('click', () => openEditor('online'));
+
+refresh();
     } else {
       const data = await res.json().catch(() => ({}));
       $('error').textContent = data.error || 'Anmeldung fehlgeschlagen.';
@@ -66,5 +87,7 @@ $('logout').addEventListener('click', async () => {
   await api('logout', { method: 'POST' }).catch(() => {});
   show('login');
 });
+
+$('openEditor').addEventListener('click', () => openEditor('online'));
 
 refresh();

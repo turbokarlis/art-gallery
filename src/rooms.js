@@ -53,6 +53,13 @@ export const MUSEUM = [
   { id: 'kabinett', type: 'kabinett', name: 'Kabinett II',   x: 40,  z: 19 },
 ];
 
+/** Abstand der Absperrung von der Wand (m). */
+export const RAIL_GAP = 0.6;
+/** Abstand der Stromschiene für die Strahler von der Wand (m). */
+export const TRACK_GAP = 1.35;
+/** Abstand der Bilder von den Ecken (m). */
+const CORNER = 0.6;
+
 /** Abschrägung eines regelmäßigen Achtecks mit Seitenabstand s. */
 export const octChamfer = (s) => s / (2 + Math.SQRT2);
 
@@ -112,4 +119,83 @@ export function checkOverlaps(rooms) {
     if (ox > -WALL + 0.01 && oz > -WALL + 0.01) bad.push([a.id, b.id]);
   }
   return bad;
+}
+
+/**
+ * Die Wände eines Raums, relativ zur Raummitte: Mittelpunkt (cx, cz), Normale nach innen (nx, nz), Länge.
+ */
+export function wallsOf(r) {
+  const { w, d } = r;
+  if (!r.octagon) {
+    return [
+      { side: 'N', cx: 0, cz: -d / 2, nx: 0, nz: 1, len: w },
+      { side: 'O', cx: w / 2, cz: 0, nx: -1, nz: 0, len: d },
+      { side: 'S', cx: 0, cz: d / 2, nx: 0, nz: -1, len: w },
+      { side: 'W', cx: -w / 2, cz: 0, nx: 1, nz: 0, len: d },
+    ].map((wl) => ({ ...wl, cornerInset: RAIL_GAP, ext: 0 }));
+  }
+  const s = w, c = octChamfer(s), a = s - 2 * c, h = s / 2, k = Math.SQRT1_2;
+  const ins = RAIL_GAP * Math.tan(Math.PI / 8);
+  return [
+    { side: 'N', cx: 0, cz: -h, nx: 0, nz: 1 },
+    { side: 'NO', cx: h - c / 2, cz: -h + c / 2, nx: -k, nz: k },
+    { side: 'O', cx: h, cz: 0, nx: -1, nz: 0 },
+    { side: 'SO', cx: h - c / 2, cz: h - c / 2, nx: -k, nz: -k },
+    { side: 'S', cx: 0, cz: h, nx: 0, nz: -1 },
+    { side: 'SW', cx: -h + c / 2, cz: h - c / 2, nx: k, nz: -k },
+    { side: 'W', cx: -h, cz: 0, nx: 1, nz: 0 },
+    { side: 'NW', cx: -h + c / 2, cz: -h + c / 2, nx: k, nz: k },
+  ].map((wl) => ({ ...wl, len: a, cornerInset: ins, ext: 0.3 }));
+}
+
+/** Türen einer Wand mit ihrer Lage entlang der Wand (offset, von der Wandmitte aus). */
+export function wallDoors(r, wall) {
+  const theta = Math.atan2(wall.nx, wall.nz);
+  const cos = Math.cos(theta), sin = Math.sin(theta);
+  return r.doors.filter((dr) => dr.wall === wall.side).map((dr) => {
+    const isNS = dr.wall === 'N' || dr.wall === 'S';
+    const px = isNS ? dr.at - r.x : wall.cx, pz = isNS ? wall.cz : dr.at - r.z;
+    return { ...dr, offset: (px - wall.cx) * cos - (pz - wall.cz) * sin };
+  }).sort((p, q) => p.offset - q.offset);
+}
+
+/**
+ * Hängeplätze einer Wand in den freien Abschnitten (Abstand zu Ecken und Türen).
+ * key = feste Kennung "Raum/Wand/Nummer"; darüber merkt sich der Editor, welches Werk wo hängt.
+ */
+export function wallSlots(r, wall, doors = wallDoors(r, wall)) {
+  const L = wall.len, cornice = r.cornice, trackY = cornice - 0.2;
+  const theta = Math.atan2(wall.nx, wall.nz);
+  const cos = Math.cos(theta), sin = Math.sin(theta);
+  const free = [];
+  let fa = -L / 2 + CORNER;
+  for (const dr of doors) { free.push([fa, dr.offset - DOOR_W / 2 - 0.62]); fa = dr.offset + DOOR_W / 2 + 0.62; }
+  free.push([fa, L / 2 - CORNER]);
+  const slots = [];
+  for (const [s0, s1] of free) {
+    const len = s1 - s0;
+    if (len < 1.6) continue;
+    const n = r.spacing ? Math.max(1, Math.floor(len / r.spacing)) : 1;
+    const maxW = Math.min(r.maxW, len / n - 0.9);
+    if (maxW < 0.7) continue;
+    for (let i = 0; i < n; i++) {
+      const off = s0 + len * (i + 0.5) / n;
+      slots.push({
+        key: `${r.id}/${wall.side}/${slots.length + 1}`,
+        room: r.id, wall: wall.side,
+        x: r.x + wall.cx + off * cos, z: r.z + wall.cz - off * sin, nx: wall.nx, nz: wall.nz,
+        maxW, maxH: n === 1 && len > 6 ? Math.min(r.maxH + 0.6, cornice - 2.6) : r.maxH,
+        cornice, trackY, trackGap: TRACK_GAP,
+      });
+    }
+  }
+  return slots;
+}
+
+/** Baut den ganzen Grundriss ohne 3D: platzierte Räume mit Türen und alle Hängeplätze. */
+export function planLayout(layout) {
+  const rooms = layout.map(placeRoom);
+  const doors = computeDoors(rooms);
+  const slots = rooms.flatMap((r) => wallsOf(r).flatMap((wall) => wallSlots(r, wall)));
+  return { rooms, doors, slots, overlaps: checkOverlaps(rooms) };
 }

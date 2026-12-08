@@ -6,13 +6,12 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { herringbone, plaster, woodGrain, fabricNormal, toTexture, dataTexture, textSign, exitSign, ventGrille } from './textures.js';
 import { ringGeometry, turnedLeg } from './shapes.js';
-import { WALL_COLORS, DOOR_W, WALL, octChamfer } from './rooms.js';
+import { WALL_COLORS, DOOR_W, WALL, octChamfer, RAIL_GAP, TRACK_GAP, wallsOf, wallDoors, wallSlots } from './rooms.js';
+
+export { RAIL_GAP };
 
 const DADO = 0.85;        // Höhe des dunklen Sockels
-export const RAIL_GAP = 0.6; // Abstand der Absperrung von der Wand
 const DOOR_CASING = 0.22; // Breite der Türpilaster
-const CORNER = 0.6;       // Abstand der Bilder von den Ecken
-const TRACK_GAP = 1.35;   // Abstand der Stromschiene für die Strahler von der Wand
 
 /** Quader mit leicht abgerundeten Kanten. */
 function rbox(sx, sy, sz, mat, radius = 0.012) {
@@ -72,31 +71,6 @@ function floorMaterial(renderer, sx, sz) {
   return new THREE.MeshStandardMaterial({ map: t, roughness: 0.26, envMapIntensity: 1.4 });
 }
 
-/** Wände des Raums in lokalen Koordinaten (Raummitte = 0). */
-function wallsOf(r) {
-  const { w, d } = r;
-  if (!r.octagon) {
-    return [
-      { side: 'N', cx: 0, cz: -d / 2, nx: 0, nz: 1, len: w },
-      { side: 'O', cx: w / 2, cz: 0, nx: -1, nz: 0, len: d },
-      { side: 'S', cx: 0, cz: d / 2, nx: 0, nz: -1, len: w },
-      { side: 'W', cx: -w / 2, cz: 0, nx: 1, nz: 0, len: d },
-    ].map((wl) => ({ ...wl, cornerInset: RAIL_GAP, ext: 0 }));
-  }
-  const s = w, c = octChamfer(s), a = s - 2 * c, h = s / 2, k = Math.SQRT1_2;
-  const ins = RAIL_GAP * Math.tan(Math.PI / 8);
-  return [
-    { side: 'N', cx: 0, cz: -h, nx: 0, nz: 1 },
-    { side: 'NO', cx: h - c / 2, cz: -h + c / 2, nx: -k, nz: k },
-    { side: 'O', cx: h, cz: 0, nx: -1, nz: 0 },
-    { side: 'SO', cx: h - c / 2, cz: h - c / 2, nx: -k, nz: -k },
-    { side: 'S', cx: 0, cz: h, nx: 0, nz: -1 },
-    { side: 'SW', cx: -h + c / 2, cz: h - c / 2, nx: k, nz: -k },
-    { side: 'W', cx: -h, cz: 0, nx: 1, nz: 0 },
-    { side: 'NW', cx: -h + c / 2, cz: -h + c / 2, nx: k, nz: k },
-  ].map((wl) => ({ ...wl, len: a, cornerInset: ins, ext: 0.3 }));
-}
-
 /**
  * Baut einen Raum.
  * @param {THREE.Scene} scene
@@ -122,11 +96,7 @@ export function buildRoom(scene, renderer, r) {
     const cos = Math.cos(theta), sin = Math.sin(theta);
     const L = wall.len, LX = L + wall.ext;
     // Türen dieser Wand, umgerechnet auf die Länge entlang der Wand
-    const doors = r.doors.filter((dr) => dr.wall === wall.side).map((dr) => {
-      const isNS = dr.wall === 'N' || dr.wall === 'S';
-      const px = isNS ? dr.at - r.x : wall.cx, pz = isNS ? wall.cz : dr.at - r.z;
-      return { ...dr, offset: (px - wall.cx) * cos - (pz - wall.cz) * sin };
-    }).sort((p, q) => p.offset - q.offset);
+    const doors = wallDoors(r, wall);
 
     // Glatter Putz mit Türöffnungen
     const shape = new THREE.Shape();
@@ -243,26 +213,7 @@ export function buildRoom(scene, renderer, r) {
     for (const dr of doors) { const pf = buildDoor(g, dr, renderer, r); if (pf) floors.push(pf); }
 
     // Bildplätze in den freien Abschnitten (Abstand zu Ecken und Türen)
-    const free = [];
-    let fa = -L / 2 + CORNER;
-    for (const dr of doors) { free.push([fa, dr.offset - DOOR_W / 2 - 0.62]); fa = dr.offset + DOOR_W / 2 + 0.62; }
-    free.push([fa, L / 2 - CORNER]);
-    for (const [s0, s1] of free) {
-      const len = s1 - s0;
-      if (len < 1.6) continue;
-      const n = r.spacing ? Math.max(1, Math.floor(len / r.spacing)) : 1;
-      const maxW = Math.min(r.maxW, len / n - 0.9);
-      if (maxW < 0.7) continue;
-      for (let i = 0; i < n; i++) {
-        const off = s0 + len * (i + 0.5) / n;
-        slots.push({
-          room: r.id,
-          x: r.x + wall.cx + off * cos, z: r.z + wall.cz - off * sin, nx: wall.nx, nz: wall.nz,
-          maxW, maxH: n === 1 && len > 6 ? Math.min(r.maxH + 0.6, cornice - 2.6) : r.maxH,
-          cornice, trackY, trackGap: TRACK_GAP,
-        });
-      }
-    }
+    slots.push(...wallSlots(r, wall, doors));
 
     root.add(g);
   }
