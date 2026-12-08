@@ -90,3 +90,7 @@ npm run dev:server      # baut die Seite und startet sie mit Anmeldung auf http:
 
 Jede Schnittstelle, die etwas ändert (Bilder hochladen, Räume speichern …), kommt nach `functions/api/` und beginnt mit
 `const denied = await requireAdmin(context); if (denied) return denied;` aus `functions/_lib/auth.js`.
+
+## Entwicklung
+
+Wie das Museum entstanden ist, mit Bildern aller früheren Raum-Versionen: [docs/Entwicklung.md](docs/Entwicklung.md)
