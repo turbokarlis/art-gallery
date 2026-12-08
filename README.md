@@ -1,6 +1,6 @@
-# Gallerie
+# art-gallery
 
-Gallerie is a free, open-source virtual art museum that runs in the web browser. Visitors walk through classical museum rooms in 3D and look at artworks up close. Whoever runs the museum arranges rooms and hangs works in a simple top-down editor.
+art-gallery is a free, open-source virtual art museum that runs in the web browser. Visitors walk through classical museum rooms in 3D and look at artworks up close. Whoever runs the museum arranges rooms and hangs works in a simple top-down editor.
 
 It is made for artists, art teachers and schools that want their own online museum. Most tools for presenting art online are paid subscriptions, which shuts out student artists and small schools. Gallerie aims to be a free alternative you can host yourself.
 
