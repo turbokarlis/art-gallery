@@ -1,0 +1,31 @@
+{
+  "name": "gallerie",
+  "version": "1.0.0",
+  "description": "Virtuelles 3D-Museum für Kunstwerke von Schülerinnen und Schülern",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:single": "vite build --mode single",
+    "preview": "vite preview"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/turbokarlis/gallerie.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "bugs": {
+    "url": "https://github.com/turbokarlis/gallerie/issues"
+  },
+  "homepage": "https://github.com/turbokarlis/gallerie#readme",
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.11",
+    "vite-plugin-singlefile": "^2.0.3"
+  },
+  "private": true,
+  "type": "module"
+}
