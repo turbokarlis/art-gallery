@@ -2,13 +2,13 @@
 
 art-gallery is a free, open-source virtual art museum that runs in the web browser. Visitors walk through classical museum rooms in 3D and look at artworks up close. Whoever runs the museum arranges rooms and hangs works in a simple top-down editor.
 
-It is made for artists, art teachers and schools that want their own online museum. Most tools for presenting art online are paid subscriptions, which shuts out student artists and small schools. Gallerie aims to be a free alternative you can host yourself.
+It is made for artists, art teachers and schools that want their own online museum. Most tools for presenting art online are paid subscriptions, which shuts out student artists and small schools. art-gallery aims to be a free alternative you can host yourself.
 
 > **Note:** The user interface is currently in German only, because the first museum built with it is for a school in Austria.
 
 ## Status: early development
 
-Gallerie is a work in progress and not ready for production yet. Things will change, and some features are still missing.
+art-gallery is a work in progress and not ready for production yet. Things will change, and some features are still missing.
 
 ### What works now
 
@@ -96,7 +96,7 @@ The placeholder images in `src/samples/` are generated with `python3 scripts/mak
 
 ## Self-hosting on Cloudflare Pages
 
-Gallerie is built to run on the free tier of Cloudflare Pages.
+art-gallery is built to run on the free tier of Cloudflare Pages.
 
 1. Fork this repository on GitHub.
 2. In the Cloudflare dashboard, go to **Workers & Pages**, create a **Pages** project and connect it to your fork.
@@ -143,6 +143,6 @@ Code comments and the user interface are currently in German. Issues and pull re
 
 ## License
 
-Gallerie is released under the [MIT License](LICENSE). You can use, change and share it freely, including for your own school or gallery.
+art-gallery is released under the [MIT License](LICENSE). You can use, change and share it freely, including for your own school or gallery.
 
 Artworks that people upload to their own museum belong to their creators and are not covered by this license.
