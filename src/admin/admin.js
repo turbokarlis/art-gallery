@@ -16,6 +16,7 @@ async function openEditor(mode) {
   const { startEditor } = await import('../editor/editor.js');
   startEditor({
     mode,
+    homeHref: '../',
     onLogout: async () => {
       await api('logout', { method: 'POST' }).catch(() => {});
       location.reload();
@@ -57,9 +58,7 @@ $('login').addEventListener('submit', async (e) => {
     const res = await api('login', { method: 'POST', body: JSON.stringify({ password: $('pw').value }) });
     if (res.ok) {
       $('pw').value = '';
-      await $('openEditor').addEventListener('click', () => openEditor('online'));
-
-refresh();
+      refresh();
     } else {
       const data = await res.json().catch(() => ({}));
       $('error').textContent = data.error || 'Anmeldung fehlgeschlagen.';
