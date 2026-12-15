@@ -93,6 +93,10 @@ const SETTINGS = `
         </div>
       </div>
       <label class="row switch">
+        <span><b>Umsehen umkehren</b><small>Ein: Finger oder Maus nach rechts ziehen = nach rechts schauen. Aus: man schiebt das Bild.</small></span>
+        <input type="checkbox" name="invert" role="switch">
+      </label>
+      <label class="row switch">
         <span><b>Sanfte Kamerafahrten</b><small>Beim Anklicken eines Bildes gleitet die Ansicht hin. Aus = sofort springen.</small></span>
         <input type="checkbox" name="smooth" role="switch">
       </label>
@@ -136,6 +140,7 @@ export function createStartScreen(host, opts) {
   function fill(s) {
     form.quality.value = s.quality;
     form.sensitivity.value = String(s.sensitivity);
+    form.invert.checked = s.invert;
     form.smooth.checked = s.smooth;
     form.hints.checked = s.hints;
   }
@@ -143,6 +148,7 @@ export function createStartScreen(host, opts) {
     return {
       quality: form.quality.value,
       sensitivity: Number(form.sensitivity.value),
+      invert: form.invert.checked,
       smooth: form.smooth.checked,
       hints: form.hints.checked,
     };
