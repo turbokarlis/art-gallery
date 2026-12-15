@@ -3,14 +3,14 @@
 // Jeder Schritt zeigt nur, was man dafür braucht, und sagt oben in einem Satz, was zu tun ist.
 import '../style.css';
 import './editor.css';
-import { ROOM_TYPES, WALL_COLORS, WALL, DOOR_W, planLayout, octChamfer } from '../rooms.js';
+import { ROOM_TYPES, WALL_COLORS, WALL, DOOR_W, planLayout, octChamfer, spanSlot, spanKeys, segSlots } from '../rooms.js';
 import {
   loadData, saveData, putImage, isHeic, imageSrc, prepareImage, cleanupImages, newId,
   youtubeId, youtubeThumb, defaultData, KIND_LABEL,
   loadLibrary, saveLibrary, museumData, museumOf, publishedMuseums, addMuseum, removeMuseum,
   allTemplates, addTemplate, removeTemplate,
 } from '../store.js';
-import { wallSize, clampScale, SCALE_MIN } from '../wallsize.js';
+import { wallSize } from '../wallsize.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const WALL_NAMES = { N: 'Nordwand', O: 'Ostwand', S: 'Südwand', W: 'Westwand', NO: 'Wand Nordost', SO: 'Wand Südost', SW: 'Wand Südwest', NW: 'Wand Nordwest' };
@@ -231,6 +231,15 @@ export function startEditor(opts) {
       if (!ids.has(id)) delete data.hangings[k];
       else if (!keys.has(k)) { lost.push(id); delete data.hangings[k]; }
     }
+    // Große Bilder: nur so viele Plätze behalten, wie nebeneinander noch frei sind
+    data.spans ||= {};
+    for (const [k, n] of Object.entries(data.spans)) {
+      if (!data.hangings[k] || !(n > 1)) { delete data.spans?.[k]; continue; }
+      const ks = spanKeys(layout.slots, k, n);
+      let ok = 1;
+      while (ok < ks.length && !data.hangings[ks[ok]]) ok++;
+      if (ok > 1) data.spans[k] = ok; else delete data.spans?.[k];
+    }
     return lost;
   }
 
@@ -251,6 +260,15 @@ export function startEditor(opts) {
     const key = Object.keys(data.hangings).find((k) => data.hangings[k] === artId);
     return key ? slotOf(key) : null;
   };
+  // Große Bilder: Ein Werk kann ab seinem Platz mehrere Plätze nebeneinander belegen (data.spans).
+  const spanOf = (key) => Math.max(1, data.spans?.[key] || 1);
+  /** Platz, an dem das Werk hängt, das diesen Platz belegt (bei großen Bildern auch die Nachbarplätze); sonst null. */
+  function anchorAt(key) {
+    if (data.hangings[key]) return key;
+    for (const k of Object.keys(data.spans || {})) if (data.hangings[k] && spanKeys(layout.slots, k, spanOf(k)).includes(key)) return k;
+    return null;
+  }
+  const taken = (key) => !!anchorAt(key);
   const roomName = (id) => placedRoom(id)?.name || '';
   const slotLabel = (s) => {
     const sameWall = layout.slots.filter((q) => q.room === s.room && q.wall === s.wall);
@@ -303,42 +321,74 @@ export function startEditor(opts) {
   }
   const meters = (x) => x.toFixed(2).replace('.', ',');
 
+  const spanLabel = (k, n) => (k === n ? 'Ganze Wand' : k === 1 ? '1 Platz' : `${k} Plätze`);
   /**
-   * Regler „Größe an der Wand“ (30–100 %). Hängt das Werk (slot), zeigt er die echten Maße in Metern.
-   * Ein Ziehen am Regler ist ein Schritt für „Rückgängig“ (nicht jede kleine Bewegung).
+   * Fenster aus k Plätzen am selben Wandstück, das den Platz des Werks enthält und sonst nur freie Plätze hat.
+   * Liefert den ersten Platz des Fensters (am nächsten an der jetzigen Mitte) oder null und wer im Weg hängt.
    */
-  function sizeControl(a, slot, cls = '') {
-    const id = `size-${a.id}`;
-    const pct = () => Math.round(clampScale(a.scale) * 100);
-    const range = h('input', { id, type: 'range', class: 'ed-range', min: SCALE_MIN * 100, max: 100, step: 5, value: pct(), 'aria-describedby': `${id}-note` });
-    const value = h('span', { class: 'ed-size-value' });
-    const note = h('span', { class: 'ed-size-note', id: `${id}-note` });
-    function show() {
-      const p = pct();
-      range.style.setProperty('--ed-range-p', String((p - SCALE_MIN * 100) / (100 - SCALE_MIN * 100)));
-      const ar = slot && aspectOf(a);
-      const size = ar && wallSize(ar, slot, a.scale);
-      value.textContent = slot ? (size ? `${meters(size.w)} × ${meters(size.h)} m` : '…') : `${p} %`;
-      note.textContent = slot
-        ? (p === 100 ? 'So groß, wie der Platz erlaubt' : `${p} % der größtmöglichen Größe`) + (size ? ', ohne Rahmen' : '')
-        : `${p === 100 ? '100 % = so groß, wie der Platz erlaubt' : 'Bezogen auf die größtmögliche Größe am Platz'}. Die Maße in Metern sehen Sie, sobald das Werk hängt.`;
-      range.setAttribute('aria-valuetext', size ? `${p} %, ${meters(size.w)} mal ${meters(size.h)} Meter` : `${p} %`);
+  function spanWindow(key, k) {
+    const s = slotOf(key);
+    const all = segSlots(layout.slots, s);
+    const own = new Set(spanKeys(layout.slots, key, spanOf(key)));
+    const mid = s.si + spanOf(key) / 2;
+    let best = null, bd = Infinity, blocker = null;
+    for (let st = 0; st + k <= all.length; st++) {
+      const win = all.slice(st, st + k);
+      if (!win.some((q) => own.has(q.key))) continue;
+      const busy = win.find((q) => !own.has(q.key) && taken(q.key));
+      if (busy) { blocker ||= artOf(data.hangings[anchorAt(busy.key)]); continue; }
+      const d = Math.abs(st + k / 2 - mid);
+      if (d < bd) { bd = d; best = all[st].key; }
     }
-    show();
-    if (slot && !aspectOf(a)) measureAspect(a).then(() => { if (range.isConnected) show(); });
-    let before = null;
-    range.addEventListener('input', () => {
-      before ||= snapshot(); // Stand vor dem Ziehen, für „Rückgängig“
-      const v = clampScale(Number(range.value) / 100);
-      if (v >= 1) delete a.scale; else a.scale = v;
-      show();
-      scheduleSave();
-      if (step === 3) planRef?.draw();
+    return { start: best, blocker };
+  }
+  /** Setzt die Größe eines hängenden Werks auf k Plätze (verschiebt es dafür, wenn nötig, an den Anfang des Fensters). */
+  function setSpan(key, k) {
+    const { start } = spanWindow(key, k);
+    if (!start) return;
+    const id = data.hangings[key];
+    commit(() => {
+      delete data.hangings[key]; delete data.spans?.[key];
+      data.hangings[start] = id;
+      if (k > 1) data.spans[start] = k;
+      pickSlot = start;
     });
-    range.addEventListener('change', () => { if (before && before !== snapshot()) pushUndo(before); before = null; });
-    return h('div', { class: 'ed-size' + (cls ? ` ${cls}` : '') },
-      h('div', { class: 'ed-size-head' }, h('label', { class: 'ed-label', for: id }, 'Größe an der Wand'), value),
-      range, note);
+  }
+
+  /**
+   * „Größe an der Wand“: Ein Werk belegt 1 Platz, mehrere Plätze nebeneinander oder das ganze Wandstück.
+   * Das Bild hängt dann mittig darüber und wird so groß, wie die Plätze zusammen erlauben.
+   */
+  function sizeControl(a, key, cls = '') {
+    const s = slotOf(key);
+    const all = segSlots(layout.slots, s);
+    const n = all.length, cur = spanOf(key);
+    const ar = aspectOf(a);
+    if (!ar) measureAspect(a).then(() => { if (step === 3) render(); });
+    const size = ar && wallSize(ar, spanSlot(layout.slots, key, cur));
+    const value = h('span', { class: 'ed-size-value' }, size ? `ca. ${meters(size.w)} × ${meters(size.h)} m` : '');
+    const head = h('div', { class: 'ed-size-head' }, h('span', { class: 'ed-label', id: `size-${a.id}` }, 'Größe an der Wand'), value);
+    if (n < 2) {
+      return h('div', { class: 'ed-size' + (cls ? ` ${cls}` : '') }, head,
+        h('span', { class: 'ed-size-note' }, 'An diesem Wandstück gibt es nur einen Platz. Für ein großes Bild eine Wand mit mehreren Plätzen wählen.'));
+    }
+    const ks = n <= 4 ? Array.from({ length: n }, (_, i) => i + 1) : [1, 2, 3, n];
+    let blocker = null;
+    const opts = ks.map((k) => {
+      const win = k === cur ? { start: key } : spanWindow(key, k);
+      if (!win.start && win.blocker) blocker ||= win.blocker;
+      return h('button', {
+        class: 'ed-segbtn' + (k === cur ? ' on' : ''), role: 'radio', 'aria-checked': String(k === cur), disabled: !win.start,
+        title: win.start ? '' : 'Daneben ist nicht genug frei',
+        onclick: () => { if (k !== cur) { setSpan(key, k); toast(k === 1 ? 'Das Werk belegt wieder einen Platz.' : `Das Werk hängt jetzt groß über ${k === n ? 'die ganze Wand' : `${k} Plätze`}.`); } },
+      }, spanLabel(k, n));
+    });
+    const note = blocker
+      ? `Größer geht nicht: Daneben hängt „${blocker.title || 'Ohne Titel'}“. Hängen Sie es erst um oder ab.`
+      : cur > 1 ? `Belegt ${cur} von ${n} Plätzen an diesem Wandstück.` : 'Für ein großes Bild mehrere Plätze nebeneinander belegen.';
+    return h('div', { class: 'ed-size' + (cls ? ` ${cls}` : '') }, head,
+      h('div', { class: 'ed-seg', role: 'radiogroup', 'aria-labelledby': `size-${a.id}` }, opts),
+      h('span', { class: 'ed-size-note' }, note));
   }
 
   // ======================================================================
@@ -449,7 +499,7 @@ export function startEditor(opts) {
     const src = roomOf(r.id);
     const t = ROOM_TYPES[r.type];
     const slots = layout.slots.filter((s) => s.room === r.id);
-    const used = slots.filter((s) => data.hangings[s.key]).length;
+    const used = slots.filter((s) => taken(s.key)).length;
     let before = null;
     const noDoor = data.rooms.length > 1 && !r.doors.length;
     return h('section', { class: 'ed-card ed-selected' },
@@ -773,10 +823,9 @@ export function startEditor(opts) {
           field('Größe (optional)', 'size', { placeholder: 'z. B. 50 × 70 cm' })),
         field('Beschreibung (optional)', 'description', { rows: 4 }, 'textarea'),
         h('p', { class: 'ed-small' }, `Art: ${KIND_LABEL[a.kind]} (wird automatisch erkannt)`),
-        sizeControl(a, slot),
         h('div', { class: 'ed-card ed-where' },
           slot
-            ? [h('p', {}, 'Hängt in ', h('b', {}, slotLabel(slot)), '.'),
+            ? [h('p', {}, 'Hängt in ', h('b', {}, slotLabel(slot)), spanOf(slot.key) > 1 ? `, groß über ${spanOf(slot.key)} Plätze` : '', '.'),
               h('button', { class: 'ed-btn', onclick: () => { hangRoom = slot.room; pickArt = null; pickSlot = slot.key; goStepKeep(3); } }, 'Im Raum zeigen')]
             : [h('p', {}, 'Hängt noch nicht im Museum.'),
               h('button', { class: 'ed-btn ed-primary', onclick: () => { pickArt = a.id; goStepKeep(3); } }, 'Jetzt aufhängen →')]),
@@ -856,7 +905,7 @@ export function startEditor(opts) {
       return h('button', {
         class: 'ed-listitem' + (pickArt === a.id ? ' on' : ''), draggable: 'true', 'aria-pressed': String(pickArt === a.id),
         onclick: () => {
-          if (pickSlot && !data.hangings[pickSlot]) { hangArt(a.id, pickSlot); return; }
+          if (pickSlot && !taken(pickSlot)) { hangArt(a.id, pickSlot); return; }
           pickArt = pickArt === a.id ? null : a.id; pickSlot = null; render();
         },
         ondragstart: (e) => { e.dataTransfer.setData('text/x-art', a.id); e.dataTransfer.effectAllowed = 'move'; document.body.classList.add('ed-dragging-art'); },
@@ -892,7 +941,7 @@ export function startEditor(opts) {
   function showRoom(id) { if (!id || id === hangRoom) return; hangRoom = id; pickSlot = null; needFit = true; render(); }
   function roomStats(id) {
     const slots = layout.slots.filter((s) => s.room === id);
-    const used = slots.filter((s) => data.hangings[s.key]).length;
+    const used = slots.filter((s) => taken(s.key)).length;
     return { total: slots.length, used, free: slots.length - used };
   }
   function roomNavigator() {
@@ -946,7 +995,7 @@ export function startEditor(opts) {
       if (a) {
         bar.append(thumbEl(a, 'ed-listthumb'),
           h('span', { class: 'ed-statusbar-text' }, h('b', {}, `„${a.title || 'Ohne Titel'}“`), ` hängt hier (${slotLabel(s)}).`),
-          sizeControl(a, s, 'ed-size-bar'),
+          sizeControl(a, pickSlot, 'ed-size-bar'),
           h('button', { class: 'ed-btn', onclick: () => { editArt = a.id; goStep(2); } }, 'Angaben ändern'),
           h('button', { class: 'ed-btn', onclick: () => { const t = a.title; unhang(a.id); pickSlot = null; render(); toast(`„${t || 'Ohne Titel'}“ abgehängt. Es bleibt in der Sammlung.`); } }, 'Abhängen'),
           h('button', { class: 'ed-x', 'aria-label': 'Auswahl aufheben', onclick: () => { pickSlot = null; render(); } }, '×'));
@@ -957,19 +1006,21 @@ export function startEditor(opts) {
     } else {
       const r = placedRoom(hangRoom);
       const slots = layout.slots.filter((s) => s.room === hangRoom);
-      const used = slots.filter((s) => data.hangings[s.key]).length;
+      const used = slots.filter((s) => taken(s.key)).length;
       bar.append(h('span', { class: 'ed-statusbar-text' }, h('b', {}, r?.name), ` · ${used} von ${slots.length} Plätzen belegt. ${isStacked() ? 'Unten ein Werk antippen, dann oben einen freien Platz.' : isShort() ? `Links ein Werk ${tm('anklicken', 'antippen')}, dann einen freien Platz.` : tm('Bilder ziehen oder anklicken; ein Platz mit Bild zeigt beim Anklicken, was dort hängt.', 'Erst ein Werk antippen, dann einen freien Platz. Ein Platz mit Bild zeigt beim Antippen, was dort hängt.')}`));
     }
     return bar;
   }
 
   function hangArt(artId, slotKey) {
+    slotKey = anchorAt(slotKey) || slotKey;
     const art = artOf(artId);
     const slot = slotOf(slotKey);
     if (!art || !slot) return;
     const prev = data.hangings[slotKey];
     commit(() => {
-      for (const [k, id] of Object.entries(data.hangings)) if (id === artId) delete data.hangings[k];
+      for (const [k, id] of Object.entries(data.hangings)) if (id === artId) { delete data.hangings[k]; if (k !== slotKey) delete data.spans?.[k]; }
+      if (prev !== artId) delete data.spans?.[slotKey];
       data.hangings[slotKey] = artId;
     });
     pickArt = null; pickSlot = null;
@@ -979,7 +1030,7 @@ export function startEditor(opts) {
     toast(`✓ „${art.title || 'Ohne Titel'}“ hängt jetzt: ${slotLabel(slot)}.` + (replaced ? ` „${replaced.title}“ ist zurück in der Sammlung.` : ''));
   }
   function unhang(artId) {
-    commit(() => { for (const [k, id] of Object.entries(data.hangings)) if (id === artId) delete data.hangings[k]; });
+    commit(() => { for (const [k, id] of Object.entries(data.hangings)) if (id === artId) { delete data.hangings[k]; delete data.spans?.[k]; } });
   }
   let flash = null;
 
@@ -1156,32 +1207,40 @@ export function startEditor(opts) {
           g.labels.append(sv('text', { x, y: z + 0.12, 'font-size': 0.36, class: 'ed-doorlabel' }, `Tür → ${d.other.name}`));
         }
         g.labels.append(sv('text', { x: r.x, y: r.z + 0.4, 'font-size': Math.min(1.3, r.w / 9), class: 'ed-rname ed-rname-big' }, r.name));
-        for (const s of layout.slots.filter((q) => q.room === hangRoom)) g.slots.append(slotEl(s));
+        // Plätze, die ein großes Bild mitbelegt, zeigt der Plan nicht einzeln: Das Bild steht mittig darüber.
+        for (const s of layout.slots.filter((q) => q.room === hangRoom)) if (anchorAt(s.key) === s.key || !taken(s.key)) g.slots.append(slotEl(s));
       }
       svg.replaceChildren(g.rooms, g.doors, g.labels, g.slots);
       if (flash) setTimeout(() => { flash = null; }, 1200);
     }
 
-    function slotEl(s) {
-      const art = artOf(data.hangings[s.key]);
+    function slotEl(s0) {
+      const art = artOf(data.hangings[s0.key]);
+      const span = art ? spanOf(s0.key) : 1;
+      const s = span > 1 ? spanSlot(layout.slots, s0.key, span) : s0;
       const tx = -s.nz, tz = s.nx;
-      // Leerer Platz: größtmögliche Breite; hängt ein Werk: seine echte Breite (mit „Größe an der Wand“)
+      // Leerer Platz: größtmögliche Breite; hängt ein Werk: seine echte Breite (große Bilder über mehrere Plätze)
       const known = art && (art.ar > 0 || aspects.has(art.id));
       const ar = art && aspectOf(art);
       if (art && !known) measureAspect(art).then(() => { if (step === 3) planRef?.draw(); });
-      const half = Math.min(art ? (ar ? wallSize(ar, s, art.scale).w : s.maxW * clampScale(art.scale)) : s.maxW, 2.4) / 2;
+      const full = art && ar ? wallSize(ar, s).w : s.maxW;
+      const half = (span > 1 ? full : Math.min(full, 2.4)) / 2;
       const lx = s.x + s.nx * 0.12, lz = s.z + s.nz * 0.12;
       const T = 0.95, off = 0.22 + T / 2;
       const cx = s.x + s.nx * off, cz = s.z + s.nz * off;
-      const sel = s.key === pickSlot;
-      const cls = 'ed-slot' + (art ? ' full' : ' empty') + (sel ? ' sel' : '') + (pickArt && !art ? ' target' : '') + (flash === s.key ? ' flash' : '');
-      const g = sv('g', { class: cls, 'data-slot': s.key, tabindex: '0', role: 'button', 'aria-label': art ? `${slotLabel(s)}: ${art.title || 'Ohne Titel'}` : `${slotLabel(s)}: frei` },
+      // Großes Bild: Kachel entlang der Wand breiter, damit man es auf einen Blick erkennt
+      const TW = span > 1 ? Math.min(2 * half, T * (1 + 0.9 * (span - 1))) : T;
+      const along = Math.abs(tx) > Math.abs(tz);
+      const tw = along ? TW : T, th = along ? T : TW;
+      const sel = s0.key === pickSlot;
+      const cls = 'ed-slot' + (art ? ' full' : ' empty') + (span > 1 ? ' big' : '') + (sel ? ' sel' : '') + (pickArt && !art ? ' target' : '') + (flash === s0.key ? ' flash' : '');
+      const g = sv('g', { class: cls, 'data-slot': s0.key, tabindex: '0', role: 'button', 'aria-label': art ? `${slotLabel(s0)}: ${art.title || 'Ohne Titel'}${span > 1 ? `, über ${span} Plätze` : ''}` : `${slotLabel(s0)}: frei` },
         sv('line', { x1: lx - tx * half, y1: lz - tz * half, x2: lx + tx * half, y2: lz + tz * half, class: 'ed-slotline' }),
-        sv('rect', { x: cx - T / 2, y: cz - T / 2, width: T, height: T, rx: 0.1, class: 'ed-tile' }),
+        sv('rect', { x: cx - tw / 2, y: cz - th / 2, width: tw, height: th, rx: 0.1, class: 'ed-tile' }),
         sv('title', {}, art ? `${art.title || 'Ohne Titel'} (${artLine(art)}): anklicken für Abhängen oder Ändern` : 'Freier Platz: anklicken oder ein Werk hierher ziehen'));
       if (art) {
         const url = thumbUrl(art);
-        if (url) g.append(sv('image', { href: url, x: cx - T / 2 + 0.07, y: cz - T / 2 + 0.07, width: T - 0.14, height: T - 0.14, preserveAspectRatio: 'xMidYMid slice' }));
+        if (url) g.append(sv('image', { href: url, x: cx - tw / 2 + 0.07, y: cz - th / 2 + 0.07, width: tw - 0.14, height: th - 0.14, preserveAspectRatio: 'xMidYMid slice' }));
         if (art.kind === 'video') g.append(sv('text', { x: cx, y: cz + 0.16, class: 'ed-slotplay', 'font-size': 0.45 }, '▶'));
       } else {
         g.append(sv('text', { x: cx, y: cz + T * 0.2, class: 'ed-plus', 'font-size': T * 0.6 }, '+'));
@@ -1380,6 +1439,7 @@ export function startEditor(opts) {
   }
 
   function slotClick(key) {
+    key = anchorAt(key) || key;
     if (pickArt) { hangArt(pickArt, key); return; }
     pickSlot = pickSlot === key ? null : key;
     render();
@@ -1753,7 +1813,7 @@ export function startEditor(opts) {
 
   // Für Tests im Browser
   window.__editor = {
-    get data() { return data; }, get layout() { return layout; }, goStep, hangArt, addRoom, openTour,
+    get data() { return data; }, get layout() { return layout; }, goStep, hangArt, unhang, addRoom, openTour,
     // Beispieldaten ins aktuelle Museum (Kennung, Name und Status bleiben)
     reset: () => { data = { ...defaultData(), id: data.id, name: data.name, published: data.published }; refresh(); },
     showMuseums, showTemplates, switchMuseum,

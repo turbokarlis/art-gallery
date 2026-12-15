@@ -66,9 +66,9 @@ export async function hang(scene, renderer, art, slot, catLabel, key = art.id) {
   const tex = await loadTexture(art.image, renderer);
   const CORNICE = slot.cornice, TRACK = { y: slot.trackY, gap: slot.trackGap };
   const ar = tex.image.width / tex.image.height;
-  // So groß, wie der Platz erlaubt, mal der eingestellten Größe (art.scale, 30–100 %).
+  // So groß, wie der Platz erlaubt (bei großen Bildern: über mehrere Plätze, siehe spanSlot).
   // Rahmen, Schild, Drähte, Licht und Blickpunkt richten sich unten nach w und h.
-  const { w, h } = wallSize(ar, slot, art.scale);
+  const { w, h } = wallSize(ar, slot);
 
   // Große Bilder etwas höher hängen, damit sie nicht in den Holzsockel reichen
   const cy = centerHeight(h);

@@ -326,63 +326,42 @@ select.ed-input { padding-right: 28px; }
 .ed-where .ed-btn { align-self: flex-start; }
 .ed-catrow { flex-wrap: nowrap; }
 
-/* ---------- Größe an der Wand (Regler im Inspektor und in der Statusleiste beim Aufhängen) ---------- */
-.ed-size { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* ---------- Größe an der Wand (Statusleiste beim Aufhängen): 1 Platz · 2 Plätze · Ganze Wand ---------- */
+.ed-size { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ed-size-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .ed-size-head .ed-label { margin: 0; }
 .ed-size-value { font-size: 13px; font-weight: 600; color: var(--ed-label); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ed-size-note { font-size: 12px; color: var(--ed-label-2); }
-/* Schieberegler wie bei den Systemeinstellungen: dünne Spur, links in der Akzentfarbe, runder Knopf */
-.ed-range {
-  --ed-range-thumb: 22px; --ed-range-track: 4px; --ed-range-p: 1;
-  -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 30px; margin: 0; padding: 0;
-  background: transparent; cursor: pointer;
+/* Segmentierte Auswahl, gleiche Form wie die Schritte oben */
+.ed-seg { display: flex; padding: 2px; gap: 2px; background: var(--ed-fill); border-radius: var(--ed-r); }
+.ed-segbtn {
+  flex: 1 1 auto; min-width: 0; height: var(--ed-ctl-sm); padding: 0 8px; border: 0; border-radius: calc(var(--ed-r) - 2px);
+  background: transparent; color: var(--ed-label); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis;
 }
-/* Füllung endet genau unter der Mitte des Knopfs */
-.ed-range { --ed-range-stop: calc(var(--ed-range-thumb) / 2 + (100% - var(--ed-range-thumb)) * var(--ed-range-p)); }
-.ed-range::-webkit-slider-runnable-track {
-  height: var(--ed-range-track); border-radius: 99px;
-  background: linear-gradient(to right, var(--ed-accent) var(--ed-range-stop), var(--ed-fill-2) var(--ed-range-stop));
-}
-.ed-range::-webkit-slider-thumb {
-  -webkit-appearance: none; appearance: none; width: var(--ed-range-thumb); height: var(--ed-range-thumb); border: 0; border-radius: 50%;
-  margin-top: calc((var(--ed-range-track) - var(--ed-range-thumb)) / 2);
-  background: #fff; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.22);
-}
-.ed-range::-moz-range-track { height: var(--ed-range-track); border-radius: 99px; background: var(--ed-fill-2); }
-.ed-range::-moz-range-progress { height: var(--ed-range-track); border-radius: 99px; background: var(--ed-accent); }
-.ed-range::-moz-range-thumb { width: var(--ed-range-thumb); height: var(--ed-range-thumb); border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.22); }
-body.editor .ed-range:focus-visible { outline: none; }
-.ed-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ed-accent) 45%, transparent), 0 2px 6px rgba(0, 0, 0, 0.22); }
-.ed-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ed-accent) 45%, transparent), 0 2px 6px rgba(0, 0, 0, 0.22); }
-/* In der Statusleiste: eine eigene, knappe Zeile unter Text und Knöpfen (bündig mit dem Text):
-   Name · Regler · Maße. Der Satz mit den Prozent steht nur dort, wo Platz ist. */
-.ed-size-bar {
-  order: 10; flex: 1 0 100%; max-width: 610px; padding-left: 50px; box-sizing: border-box;
-  display: grid; grid-template-columns: auto minmax(120px, 1fr) auto; column-gap: 14px; align-items: center;
-}
-.ed-size-bar .ed-size-head { display: contents; }
-.ed-size-bar .ed-label { grid-column: 1; grid-row: 1; white-space: nowrap; }
-.ed-size-bar .ed-range { grid-column: 2; grid-row: 1; }
-.ed-size-bar .ed-size-value { grid-column: 3; grid-row: 1; }
-.ed-size-bar .ed-size-note { display: none; }
-/* Breiter Bildschirm: alles in einer Zeile, Regler zwischen Text und Knöpfen */
+.ed-segbtn:hover:not(.on):not(:disabled) { background: var(--ed-fill); }
+.ed-segbtn.on { background: var(--ed-group); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04); font-weight: 600; }
+.ed-segbtn:disabled { color: var(--ed-label-3); cursor: not-allowed; }
+.ed-segbtn:focus-visible { outline: 2px solid var(--ed-accent); outline-offset: 1px; }
+@media (pointer: coarse) { .ed-segbtn { height: 36px; } }
+/* In der Statusleiste: eigene Zeile unter Text und Knöpfen, bündig mit dem Text */
+.ed-size-bar { order: 10; flex: 1 0 100%; max-width: 560px; padding-left: 50px; box-sizing: border-box; }
+/* Breiter Bildschirm: alles in einer Zeile, Auswahl zwischen Text und Knöpfen */
 @media (min-width: 1280px) and (min-height: 521px) {
-  .ed-size-bar { order: 0; flex: 0 1 300px; margin: 0 6px; padding: 0; display: flex; }
-  .ed-size-bar .ed-size-head { display: flex; }
-  .ed-size-bar .ed-size-note { display: block; }
+  .ed-size-bar { order: 0; flex: 0 1 400px; margin: 0 6px; padding: 0; }
 }
-@media (pointer: coarse) {
-  /* Finger: größerer Knopf, ganze Zeile 44 px hoch */
-  .ed-range { --ed-range-thumb: 28px; height: 44px; }
-}
-/* Handy hochkant: Name und Maße über dem Regler, der Regler über die ganze Breite */
+/* Handy hochkant: Auswahl über die ganze Breite */
 @media (max-width: 720px) and (orientation: portrait) {
-  .ed-size-bar { max-width: none; padding-left: 0; grid-template-columns: minmax(0, 1fr) auto; }
-  .ed-size-bar .ed-range { grid-column: 1 / -1; grid-row: 2; }
-  .ed-size-bar .ed-size-value { grid-column: 2; }
+  .ed-size-bar { max-width: none; padding-left: 0; }
 }
-
+/* Handy quer (wenig Höhe): Erklärsatz weglassen */
+@media (max-height: 520px) and (orientation: landscape) {
+  .ed-size-bar { flex-direction: row; align-items: center; gap: 10px; }
+  .ed-size-bar .ed-size-head { flex: none; flex-direction: column; align-items: flex-start; gap: 0; }
+  .ed-size-bar .ed-seg { flex: 1; }
+  .ed-size-bar .ed-size-note { display: none; }
+}
+@media (max-width: 720px) { .ed-segbtn { padding: 0 4px; } }
 /* ---------- Ansehen ---------- */
 .ed-summary { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--ed-group); border-radius: 12px; box-shadow: 0 0 0 0.5px var(--ed-sep); overflow: hidden; }
 .ed-summary > div { padding: 14px 18px; display: flex; flex-direction: column; font-size: 13px; color: var(--ed-label-2); }
@@ -668,7 +647,7 @@ body.editor .ed-badge[role="button"] { cursor: pointer; }
 .ed-museum-name { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; font-family: var(--ed-font-display); font-size: 15px; font-weight: 600; line-height: 1.2; }
 .ed-museum-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ed-museum-name .ed-icon { color: var(--ed-label-2); }
-.ed-museum-status { font-size: 11px; line-height: 1.2; }
+.ed-museum-status { font-size: 11px; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-pill.draft::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ed-label-3); }
 
 /* Dialoge: Kopf, scrollbarer Inhalt, Fuß mit Knöpfen */
@@ -772,7 +751,8 @@ body.editor .ed-badge[role="button"] { cursor: pointer; }
   .ed-top .ed-brand { gap: 6px; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
-  .ed-museum { max-width: 170px; }   /* damit die Schritte in eine Zeile passen */
+  .ed-museum { max-width: 170px; min-width: 120px; }   /* damit die Schritte in eine Zeile passen */
+  .ed-top .ed-badge { display: none; }   /* wenig Höhe: Platz für den Namen des Museums */
   .ed-modal-sheet { padding: 8px; }
   .ed-dlg { max-height: calc(100dvh - 16px); }
   .ed-dlg-head { padding: 14px 20px 10px; }

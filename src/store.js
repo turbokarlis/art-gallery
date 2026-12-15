@@ -28,7 +28,6 @@ import { ARTWORKS } from './data.js';
  * @property {string} [youtube]  Video-Kennung bei YouTube
  * @property {Record<string,string>} tags  Kategorie-id -> Wert, z. B. { klasse: "6B" }
  * @property {boolean} [example]
- * @property {number} [scale]    Größe an der Wand: 1 = so groß wie der Platz erlaubt, kleiner = verkleinert (0.3–1)
  * @property {number} [ar]       Seitenverhältnis Breite / Höhe (wird beim Hochladen gemerkt, fehlt bei älteren Werken)
  */
 
@@ -55,6 +54,7 @@ export const KIND_LABEL = { bild: 'Bild', video: 'Video' };
  * @property {boolean} published       true = Besucher sehen es auf der Startseite
  * @property {MuseumData['rooms']} rooms
  * @property {Record<string,string>} hangings
+ * @property {Record<string,number>} [spans]  großes Bild: Hängeplatz -> Anzahl Plätze, die es belegt (ab diesem Platz)
  * @property {number} [updated]        Zeitpunkt der letzten Änderung (ms)
  *
  * @typedef {Object} RoomTemplate
@@ -119,11 +119,11 @@ export function removeTemplate(lib, id) {
  *   template = Vorlagen-id (Räume übernehmen), copyOf = Museum-id (Räume und Hängungen übernehmen)
  */
 export function addMuseum(lib, { name, template, copyOf }) {
-  let rooms = BUILTIN_TEMPLATES[0].rooms, hangings = {};
+  let rooms = BUILTIN_TEMPLATES[0].rooms, hangings = {}, spans = {};
   const src = copyOf && lib.museums.find((m) => m.id === copyOf);
   const tpl = template && allTemplates(lib).find((t) => t.id === template);
-  if (src) { rooms = src.rooms; hangings = { ...src.hangings }; } else if (tpl) rooms = tpl.rooms;
-  const m = { id: newId(), name: name.trim() || 'Neues Museum', published: false, rooms: cloneRooms(rooms), hangings, updated: Date.now() };
+  if (src) { rooms = src.rooms; hangings = { ...src.hangings }; spans = { ...(src.spans || {}) }; } else if (tpl) rooms = tpl.rooms;
+  const m = { id: newId(), name: name.trim() || 'Neues Museum', published: false, rooms: cloneRooms(rooms), hangings, spans, updated: Date.now() };
   lib.museums.push(m);
   return m;
 }
@@ -146,7 +146,7 @@ export function museumData(lib, id = lib.current) {
   const m = museumOf(lib, id) || lib.museums[0];
   return {
     version: 1, id: m.id, name: m.name, published: m.published,
-    rooms: m.rooms, hangings: m.hangings, categories: lib.categories, artworks: lib.artworks,
+    rooms: m.rooms, hangings: m.hangings, spans: m.spans || {}, categories: lib.categories, artworks: lib.artworks,
   };
 }
 
@@ -188,6 +188,7 @@ function normalizeLibrary(l) {
   const museums = (Array.isArray(l.museums) ? l.museums : []).filter((m) => m && m.id).map((m) => ({
     id: m.id, name: m.name || 'Museum', published: !!m.published,
     rooms: Array.isArray(m.rooms) ? m.rooms : [], hangings: m.hangings && typeof m.hangings === 'object' ? m.hangings : {},
+    spans: m.spans && typeof m.spans === 'object' ? m.spans : {},
     updated: m.updated || 0,
   }));
   const lib = {
@@ -212,7 +213,7 @@ export function loadData() {
 export function saveData(data) {
   const lib = loadLibrary();
   const m = museumOf(lib, data.id || lib.current) || museumOf(lib, lib.current);
-  m.rooms = data.rooms; m.hangings = data.hangings; m.updated = Date.now();
+  m.rooms = data.rooms; m.hangings = data.hangings; m.spans = data.spans || {}; m.updated = Date.now();
   if (data.name) m.name = data.name;
   lib.artworks = data.artworks; lib.categories = data.categories;
   return saveLibrary(lib);
