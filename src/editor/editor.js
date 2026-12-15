@@ -8,6 +8,7 @@ import {
   loadData, saveData, putImage, isHeic, imageSrc, prepareImage, cleanupImages, newId,
   youtubeId, youtubeThumb, defaultData, KIND_LABEL,
 } from '../store.js';
+import { wallSize, clampScale, SCALE_MIN } from '../wallsize.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const WALL_NAMES = { N: 'Nordwand', O: 'Ostwand', S: 'Südwand', W: 'Westwand', NO: 'Wand Nordost', SO: 'Wand Südost', SW: 'Wand Südwest', NW: 'Wand Nordwest' };
@@ -258,6 +259,73 @@ export function startEditor(opts) {
     const url = thumbUrl(a);
     return h('span', { class: cls }, url ? h('img', { src: url, alt: '', draggable: 'false' }) : h('span', { class: 'ed-thumb-empty' }, '🖼'), a.kind === 'video' && h('span', { class: 'ed-play' }, '▶'));
   };
+
+  // ---------- Größe an der Wand ----------
+  // Seitenverhältnis (Breite / Höhe): beim Hochladen gespeichert (art.ar), sonst einmal am Vorschaubild gemessen.
+  // Videos: das Vorschaubild von YouTube, so wie es auch im Museum hängt; geht das nicht, 16:9.
+  const aspects = new Map(); // Werk-id -> Zahl oder (solange gemessen wird) Promise
+  function measureAspect(a) {
+    if (a.ar > 0) return Promise.resolve(a.ar);
+    if (!aspects.has(a.id)) {
+      const fallback = a.kind === 'video' ? 16 / 9 : 0;
+      const ref = a.kind === 'video' && a.youtube ? youtubeThumb(a.youtube) : a.thumb || a.image;
+      aspects.set(a.id, imageSrc(ref).then((url) => new Promise((res) => {
+        if (!url) { res(fallback); return; }
+        const img = new Image();
+        img.onload = () => res(img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : fallback);
+        img.onerror = () => res(fallback);
+        img.src = url;
+      })).then((ar) => { aspects.set(a.id, ar); return ar; }));
+    }
+    return Promise.resolve(aspects.get(a.id));
+  }
+  /** Seitenverhältnis, falls schon bekannt (sonst null; die Messung läuft dann an). */
+  function aspectOf(a) {
+    if (a.ar > 0) return a.ar;
+    const v = aspects.get(a.id);
+    if (typeof v === 'number') return v || null;
+    measureAspect(a);
+    return null;
+  }
+  const meters = (x) => x.toFixed(2).replace('.', ',');
+
+  /**
+   * Regler „Größe an der Wand“ (30–100 %). Hängt das Werk (slot), zeigt er die echten Maße in Metern.
+   * Ein Ziehen am Regler ist ein Schritt für „Rückgängig“ (nicht jede kleine Bewegung).
+   */
+  function sizeControl(a, slot, cls = '') {
+    const id = `size-${a.id}`;
+    const pct = () => Math.round(clampScale(a.scale) * 100);
+    const range = h('input', { id, type: 'range', class: 'ed-range', min: SCALE_MIN * 100, max: 100, step: 5, value: pct(), 'aria-describedby': `${id}-note` });
+    const value = h('span', { class: 'ed-size-value' });
+    const note = h('span', { class: 'ed-size-note', id: `${id}-note` });
+    function show() {
+      const p = pct();
+      range.style.setProperty('--ed-range-p', String((p - SCALE_MIN * 100) / (100 - SCALE_MIN * 100)));
+      const ar = slot && aspectOf(a);
+      const size = ar && wallSize(ar, slot, a.scale);
+      value.textContent = slot ? (size ? `${meters(size.w)} × ${meters(size.h)} m` : '…') : `${p} %`;
+      note.textContent = slot
+        ? (p === 100 ? 'So groß, wie der Platz erlaubt' : `${p} % der größtmöglichen Größe`) + (size ? ', ohne Rahmen' : '')
+        : `${p === 100 ? '100 % = so groß, wie der Platz erlaubt' : 'Bezogen auf die größtmögliche Größe am Platz'}. Die Maße in Metern sehen Sie, sobald das Werk hängt.`;
+      range.setAttribute('aria-valuetext', size ? `${p} %, ${meters(size.w)} mal ${meters(size.h)} Meter` : `${p} %`);
+    }
+    show();
+    if (slot && !aspectOf(a)) measureAspect(a).then(() => { if (range.isConnected) show(); });
+    let before = null;
+    range.addEventListener('input', () => {
+      before ||= snapshot(); // Stand vor dem Ziehen, für „Rückgängig“
+      const v = clampScale(Number(range.value) / 100);
+      if (v >= 1) delete a.scale; else a.scale = v;
+      show();
+      scheduleSave();
+      if (step === 3) planRef?.draw();
+    });
+    range.addEventListener('change', () => { if (before && before !== snapshot()) pushUndo(before); before = null; });
+    return h('div', { class: 'ed-size' + (cls ? ` ${cls}` : '') },
+      h('div', { class: 'ed-size-head' }, h('label', { class: 'ed-label', for: id }, 'Größe an der Wand'), value),
+      range, note);
+  }
 
   // ======================================================================
   // Rahmen: Schritte
@@ -596,8 +664,10 @@ export function startEditor(opts) {
         const { full, thumb } = await prepareImage(f);
         const image = await putImage(full);
         const th = await putImage(thumb);
+        // Seitenverhältnis gleich merken (für die Größe an der Wand im Editor)
+        const ar = await createImageBitmap(thumb).then((b) => { const r = b.width / b.height; b.close?.(); return r; }).catch(() => 0);
         const title = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
-        added.push({ id: newId(), kind: 'bild', title, initials: '', year: String(new Date().getFullYear()), image, thumb: th, tags: {} });
+        added.push({ id: newId(), kind: 'bild', title, initials: '', year: String(new Date().getFullYear()), image, thumb: th, tags: {}, ...(ar > 0 ? { ar: Math.round(ar * 10000) / 10000 } : {}) });
       } catch (e) {
         toast(`„${f.name}“: ${e.message}`, 6000);
       }
@@ -685,6 +755,7 @@ export function startEditor(opts) {
           field('Größe (optional)', 'size', { placeholder: 'z. B. 50 × 70 cm' })),
         field('Beschreibung (optional)', 'description', { rows: 4 }, 'textarea'),
         h('p', { class: 'ed-small' }, `Art: ${KIND_LABEL[a.kind]} (wird automatisch erkannt)`),
+        sizeControl(a, slot),
         h('div', { class: 'ed-card ed-where' },
           slot
             ? [h('p', {}, 'Hängt in ', h('b', {}, slotLabel(slot)), '.'),
@@ -857,6 +928,7 @@ export function startEditor(opts) {
       if (a) {
         bar.append(thumbEl(a, 'ed-listthumb'),
           h('span', { class: 'ed-statusbar-text' }, h('b', {}, `„${a.title || 'Ohne Titel'}“`), ` hängt hier (${slotLabel(s)}).`),
+          sizeControl(a, s, 'ed-size-bar'),
           h('button', { class: 'ed-btn', onclick: () => { editArt = a.id; goStep(2); } }, 'Angaben ändern'),
           h('button', { class: 'ed-btn', onclick: () => { const t = a.title; unhang(a.id); pickSlot = null; render(); toast(`„${t || 'Ohne Titel'}“ abgehängt. Es bleibt in der Sammlung.`); } }, 'Abhängen'),
           h('button', { class: 'ed-x', 'aria-label': 'Auswahl aufheben', onclick: () => { pickSlot = null; render(); } }, '×'));
@@ -1075,7 +1147,11 @@ export function startEditor(opts) {
     function slotEl(s) {
       const art = artOf(data.hangings[s.key]);
       const tx = -s.nz, tz = s.nx;
-      const half = Math.min(s.maxW, 2.4) / 2;
+      // Leerer Platz: größtmögliche Breite; hängt ein Werk: seine echte Breite (mit „Größe an der Wand“)
+      const known = art && (art.ar > 0 || aspects.has(art.id));
+      const ar = art && aspectOf(art);
+      if (art && !known) measureAspect(art).then(() => { if (step === 3) planRef?.draw(); });
+      const half = Math.min(art ? (ar ? wallSize(ar, s, art.scale).w : s.maxW * clampScale(art.scale)) : s.maxW, 2.4) / 2;
       const lx = s.x + s.nx * 0.12, lz = s.z + s.nz * 0.12;
       const T = 0.95, off = 0.22 + T / 2;
       const cx = s.x + s.nx * off, cz = s.z + s.nz * off;

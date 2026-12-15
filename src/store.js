@@ -29,6 +29,7 @@ import { ARTWORKS } from './data.js';
  * @property {Record<string,string>} tags  Kategorie-id -> Wert, z. B. { klasse: "6B" }
  * @property {boolean} [example]
  * @property {number} [scale]    Größe an der Wand: 1 = so groß wie der Platz erlaubt, kleiner = verkleinert (0.3–1)
+ * @property {number} [ar]       Seitenverhältnis Breite / Höhe (wird beim Hochladen gemerkt, fehlt bei älteren Werken)
  */
 
 // Alter Schlüssel (nur ein Museum). Wird beim ersten Laden übernommen und NIE gelöscht,

@@ -2,9 +2,9 @@
 import * as THREE from 'three';
 import { plaque, toTexture } from './textures.js';
 import { ringGeometry } from './shapes.js';
+import { wallSize } from './wallsize.js';
 
 export const HANG_HEIGHT = 2.1;   // Bildmitte über dem Boden (m)
-const MAX_H = 1.7;
 const FRAME = 0.13;
 const PLAQUE_Y = 1.35;
 
@@ -66,9 +66,9 @@ export async function hang(scene, renderer, art, slot, catLabel, key = art.id) {
   const tex = await loadTexture(art.image, renderer);
   const CORNICE = slot.cornice, TRACK = { y: slot.trackY, gap: slot.trackGap };
   const ar = tex.image.width / tex.image.height;
-  const maxW = slot.maxW, maxH = slot.maxH || MAX_H;
-  let w, h;
-  if (ar >= maxW / maxH) { w = maxW; h = w / ar; } else { h = maxH; w = h * ar; }
+  // So groß, wie der Platz erlaubt, mal der eingestellten Größe (art.scale, 30–100 %).
+  // Rahmen, Schild, Drähte, Licht und Blickpunkt richten sich unten nach w und h.
+  const { w, h } = wallSize(ar, slot, art.scale);
 
   // Große Bilder etwas höher hängen, damit sie nicht in den Holzsockel reichen
   const cy = centerHeight(h);
