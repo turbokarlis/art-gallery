@@ -366,7 +366,8 @@ export function startMuseum(container, data, opts = {}) {
     if (attract) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     stage.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0 });
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0, vx: 0, vy: 0, t: e.timeStamp });
+    player.fling();   // Finger aufsetzen hält den Schwung an
     stage.classList.add('dragging');
   });
 
@@ -376,9 +377,20 @@ export function startMuseum(container, data, opts = {}) {
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY; p.moved += Math.abs(dx) + Math.abs(dy);
     if (p.moved > 5 && !viewing) {
-      const k = (isTouch ? 0.006 : 0.0042) * settings.sensitivity;
-      const dir = settings.invert ? -1 : 1; // umgekehrt: der Blick folgt dem Finger
-      player.look(dir * dx * k, dir * dy * k);   // Umsehen geht auch, während man zu einem angeklickten Punkt läuft
+      // Umsehen geht auch, während man zu einem angeklickten Punkt läuft
+      if (e.pointerType === 'mouse') {
+        const k = 0.0042 * settings.sensitivity;
+        player.look(dx * k, dy * k);
+      } else {
+        // Finger: der Raum bewegt sich etwa so weit wie der Finger (Punkt unter dem Finger bleibt fast darunter),
+        // senkrecht etwas gedämpft, damit man beim Drehen nicht ungewollt nach oben/unten kippt.
+        const k = (THREE.MathUtils.degToRad(camera.fov) / (stage.clientHeight || 800)) * 1.6 * settings.sensitivity;
+        const lx = dx * k, ly = dy * k * 0.6;
+        player.lookSoft(lx, ly);
+        const dt = Math.max(1, e.timeStamp - p.t) / 1000;
+        p.t = e.timeStamp;
+        p.vx = p.vx * 0.6 + (lx / dt) * 0.4; p.vy = p.vy * 0.6 + (ly / dt) * 0.4;
+      }
       interacted();
     }
   });
@@ -388,6 +400,11 @@ export function startMuseum(container, data, opts = {}) {
     if (!p) return;
     pointers.delete(e.pointerId);
     if (!pointers.size) stage.classList.remove('dragging');
+    // Kurz ausrollen lassen, aber nur wenn der Finger beim Loslassen noch in Bewegung war
+    if (e.type === 'pointerup' && e.pointerType !== 'mouse' && p.moved > 6 && e.timeStamp - p.t < 60 && !viewing) {
+      const cap = 4;
+      player.fling(Math.max(-cap, Math.min(cap, p.vx)) * 0.5, Math.max(-cap, Math.min(cap, p.vy)) * 0.3);
+    }
     if (e.type === 'pointerup' && p.moved <= 6) click(e);
   }
   on(stage, 'pointerup', endPointer);

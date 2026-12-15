@@ -7,7 +7,6 @@ const KEY = 'gallerie:einstellungen:v1';
  * @typedef {Object} Settings
  * @property {'hoch'|'mittel'|'schnell'} quality  Bildqualität
  * @property {number} sensitivity                 Umsehen: 0.5 (langsam) … 1.8 (schnell)
- * @property {boolean} invert                     Umsehen umgekehrt: Finger nach rechts = Blick nach rechts
  * @property {boolean} smooth                     sanfte Kamerafahrten (aus = sofort springen)
  * @property {boolean} hints                      Hinweis zur Steuerung anzeigen
  */
@@ -27,7 +26,6 @@ export function defaultSettings() {
   return {
     quality: defaultQuality(),
     sensitivity: 1,
-    invert: true,
     smooth: !matchMedia('(prefers-reduced-motion: reduce)').matches,
     hints: true,
   };
@@ -41,7 +39,6 @@ export function loadSettings() {
     if (raw && typeof raw === 'object') {
       if (['hoch', 'mittel', 'schnell'].includes(raw.quality)) s.quality = raw.quality;
       if (typeof raw.sensitivity === 'number') s.sensitivity = Math.min(1.8, Math.max(0.5, raw.sensitivity));
-      if (typeof raw.invert === 'boolean') s.invert = raw.invert;
       if (typeof raw.smooth === 'boolean') s.smooth = raw.smooth;
       if (typeof raw.hints === 'boolean') s.hints = raw.hints;
     }
