@@ -28,10 +28,40 @@ import { ARTWORKS } from './data.js';
  * @property {string} [youtube]  Video-Kennung bei YouTube
  * @property {Record<string,string>} tags  Kategorie-id -> Wert, z. B. { klasse: "6B" }
  * @property {boolean} [example]
+ * @property {number} [scale]    Größe an der Wand: 1 = so groß wie der Platz erlaubt, kleiner = verkleinert (0.3–1)
  */
 
-const KEY = 'gallerie:museum:v1';
+// Alter Schlüssel (nur ein Museum). Wird beim ersten Laden übernommen und NIE gelöscht,
+// damit nichts verloren geht. Neue Daten liegen unter KEY.
+const KEY_V1 = 'gallerie:museum:v1';
+const KEY = 'gallerie:museums:v2';
 export const KIND_LABEL = { bild: 'Bild', video: 'Video' };
+
+/**
+ * Alles, was die Lehrerin anlegt. Die Sammlung (Werke, Kategorien) gibt es einmal,
+ * jedes Museum hat eigene Räume und eigene Hängungen.
+ * @typedef {Object} Library
+ * @property {number} version          2
+ * @property {{id:string,name:string}[]} categories
+ * @property {StoredArtwork[]} artworks
+ * @property {MuseumEntry[]} museums
+ * @property {RoomTemplate[]} templates  von der Lehrerin gespeicherte Raum-Anordnungen
+ * @property {string} current          Museum, das der Editor gerade bearbeitet
+ *
+ * @typedef {Object} MuseumEntry
+ * @property {string} id
+ * @property {string} name
+ * @property {boolean} published       true = Besucher sehen es auf der Startseite
+ * @property {MuseumData['rooms']} rooms
+ * @property {Record<string,string>} hangings
+ * @property {number} [updated]        Zeitpunkt der letzten Änderung (ms)
+ *
+ * @typedef {Object} RoomTemplate
+ * @property {string} id
+ * @property {string} name
+ * @property {MuseumData['rooms']} rooms
+ * @property {boolean} [builtin]       fest eingebaut, kann nicht gelöscht werden
+ */
 
 // ---------- Beispieldaten ----------
 const SAMPLE_URLS = Object.fromEntries(ARTWORKS.map((a) => [a.id, a.image]));
@@ -55,31 +85,140 @@ export function defaultData() {
   return { version: 1, rooms, categories: [{ id: 'klasse', name: 'Klasse' }], artworks, hangings };
 }
 
-// ---------- Daten laden und speichern ----------
+// ---------- Vorlagen ----------
+/** Fest eingebaute Vorlagen (immer da, nicht löschbar). */
+export const BUILTIN_TEMPLATES = [
+  { id: 'vorlage:gross', name: 'Großes Museum', builtin: true, rooms: MUSEUM.map((r) => ({ ...r })) },
+  { id: 'vorlage:klein', name: 'Kleine Ausstellung', builtin: true, rooms: [
+    { id: 'eingang', type: 'eingang', name: 'Eingangshalle', x: 0, z: 30 },
+    { id: 'saal1', type: 'saal', name: 'Saal I', x: 0, z: 20 },
+    { id: 'kabinett', type: 'kabinett', name: 'Kabinett', x: -11, z: 20 },
+  ] },
+];
+export function allTemplates(lib) {
+  return [...BUILTIN_TEMPLATES, ...(lib.templates || [])];
+}
+/** Kopie der Räume (eigene Kennungen bleiben, damit Hängeplätze gleich heißen). */
+const cloneRooms = (rooms) => rooms.map((r) => ({ ...r }));
+
+/** Speichert die Räume eines Museums als neue Vorlage. */
+export function addTemplate(lib, name, rooms) {
+  const t = { id: newId(), name: name.trim() || 'Vorlage', rooms: cloneRooms(rooms) };
+  lib.templates = [...(lib.templates || []), t];
+  return t;
+}
+export function removeTemplate(lib, id) {
+  lib.templates = (lib.templates || []).filter((t) => t.id !== id);
+}
+
+// ---------- Museen ----------
+/**
+ * Legt ein neues Museum an (als Entwurf, also noch nicht veröffentlicht).
+ * @param {{ name: string, template?: string, copyOf?: string }} from
+ *   template = Vorlagen-id (Räume übernehmen), copyOf = Museum-id (Räume und Hängungen übernehmen)
+ */
+export function addMuseum(lib, { name, template, copyOf }) {
+  let rooms = BUILTIN_TEMPLATES[0].rooms, hangings = {};
+  const src = copyOf && lib.museums.find((m) => m.id === copyOf);
+  const tpl = template && allTemplates(lib).find((t) => t.id === template);
+  if (src) { rooms = src.rooms; hangings = { ...src.hangings }; } else if (tpl) rooms = tpl.rooms;
+  const m = { id: newId(), name: name.trim() || 'Neues Museum', published: false, rooms: cloneRooms(rooms), hangings, updated: Date.now() };
+  lib.museums.push(m);
+  return m;
+}
+/** Löscht ein Museum. Das letzte bleibt immer stehen. Werke bleiben in der Sammlung. */
+export function removeMuseum(lib, id) {
+  if (lib.museums.length <= 1) return false;
+  lib.museums = lib.museums.filter((m) => m.id !== id);
+  if (lib.current === id) lib.current = lib.museums[0].id;
+  return true;
+}
+export const museumOf = (lib, id) => lib.museums.find((m) => m.id === id) || null;
+export const publishedMuseums = (lib) => lib.museums.filter((m) => m.published);
+
+/**
+ * Ein Museum so, wie der Rundgang (viewer.js) und der Editor es brauchen:
+ * eigene Räume und Hängungen plus die gemeinsame Sammlung.
+ * @returns {MuseumData & { id: string, name: string, published: boolean }}
+ */
+export function museumData(lib, id = lib.current) {
+  const m = museumOf(lib, id) || lib.museums[0];
+  return {
+    version: 1, id: m.id, name: m.name, published: m.published,
+    rooms: m.rooms, hangings: m.hangings, categories: lib.categories, artworks: lib.artworks,
+  };
+}
+
+// ---------- Laden und speichern ----------
 let memory = null; // falls der Browser nichts speichern darf
 
-/** @returns {MuseumData} */
-export function loadData() {
+/** Die ganze Sammlung mit allen Museen und Vorlagen. @returns {Library} */
+export function loadLibrary() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return normalize(JSON.parse(raw));
+    if (raw) return normalizeLibrary(JSON.parse(raw));
+    // Übernahme der alten Daten (ein Museum) als erstes, veröffentlichtes Museum
+    const old = localStorage.getItem(KEY_V1);
+    if (old) return fromSingle(normalize(JSON.parse(old)));
   } catch { /* privates Fenster o. Ä. */ }
-  return memory ? structuredClone(memory) : defaultData();
+  return memory ? structuredClone(memory) : fromSingle(defaultData());
 }
 
 /** @returns {boolean} true = dauerhaft gespeichert */
-export function saveData(data) {
-  memory = structuredClone(data);
+export function saveLibrary(lib) {
+  memory = structuredClone(lib);
   try {
-    localStorage.setItem(KEY, JSON.stringify(data));
+    localStorage.setItem(KEY, JSON.stringify(lib));
     return true;
   } catch {
     return false;
   }
 }
 
+function fromSingle(d) {
+  const id = newId();
+  return {
+    version: 2, categories: d.categories, artworks: d.artworks, templates: [], current: id,
+    museums: [{ id, name: 'Schülerkunst', published: true, rooms: d.rooms, hangings: d.hangings, updated: Date.now() }],
+  };
+}
+
+function normalizeLibrary(l) {
+  const museums = (Array.isArray(l.museums) ? l.museums : []).filter((m) => m && m.id).map((m) => ({
+    id: m.id, name: m.name || 'Museum', published: !!m.published,
+    rooms: Array.isArray(m.rooms) ? m.rooms : [], hangings: m.hangings && typeof m.hangings === 'object' ? m.hangings : {},
+    updated: m.updated || 0,
+  }));
+  const lib = {
+    version: 2,
+    categories: Array.isArray(l.categories) ? l.categories : [{ id: 'klasse', name: 'Klasse' }],
+    artworks: Array.isArray(l.artworks) ? l.artworks.map((a) => ({ tags: {}, kind: 'bild', ...a })) : [],
+    templates: Array.isArray(l.templates) ? l.templates.filter((t) => t && t.id && Array.isArray(t.rooms)) : [],
+    museums,
+    current: l.current,
+  };
+  if (!museums.length) return fromSingle({ ...defaultData(), artworks: lib.artworks, categories: lib.categories });
+  if (!museumOf(lib, lib.current)) lib.current = museums[0].id;
+  return lib;
+}
+
+// Kurzformen für ein einzelnes Museum (das, das der Editor gerade bearbeitet).
+/** @returns {MuseumData} */
+export function loadData() {
+  return museumData(loadLibrary());
+}
+/** Schreibt Räume und Hängungen ins aktuelle Museum, Werke und Kategorien in die Sammlung. */
+export function saveData(data) {
+  const lib = loadLibrary();
+  const m = museumOf(lib, data.id || lib.current) || museumOf(lib, lib.current);
+  m.rooms = data.rooms; m.hangings = data.hangings; m.updated = Date.now();
+  if (data.name) m.name = data.name;
+  lib.artworks = data.artworks; lib.categories = data.categories;
+  return saveLibrary(lib);
+}
+
 export function hasSavedData() {
-  try { return !!localStorage.getItem(KEY); } catch { return !!memory; }
+  try { return !!(localStorage.getItem(KEY) || localStorage.getItem(KEY_V1)); } catch { return !!memory; }
 }
 
 function normalize(d) {
