@@ -68,6 +68,8 @@ const MARKUP = `
 export function startMuseum(container, data, opts = {}) {
   container.innerHTML = MARKUP;
   const $ = (id) => container.querySelector(`[data-id="${id}"]`);
+  // Name des Museums oben links (ohne Namen bleibt „Schülerkunst“ stehen)
+  if (data.name) container.querySelector('.brand .name').textContent = data.name;
   const stage = container.querySelector('#stage');
   const ac = new AbortController();
   const on = (target, type, fn, o = {}) => target.addEventListener(type, fn, { ...o, signal: ac.signal });

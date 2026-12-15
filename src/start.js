@@ -1,5 +1,7 @@
 // Startseite: Titel, „Museum betreten“, Infos, Einstellungen und die Anmeldung für die Lehrerin.
 // Dahinter läuft unscharf ein langsamer Rundflug durch das Museum (viewer.js im attract-Modus).
+// Sind mehrere Museen veröffentlicht, wählen die Besucher hier eines aus; ist keines
+// veröffentlicht, steht statt des Knopfs ein kurzer Hinweis da.
 import '@fontsource/cormorant-garamond/500.css';
 import '@fontsource/cormorant-garamond/600.css';
 import '@fontsource/cormorant-garamond/500-italic.css';
@@ -23,10 +25,14 @@ const START = `
   <div class="start-shade"></div>
   <main class="start-center">
     <p class="start-eyebrow">Virtuelles Museum</p>
-    <h1 class="start-title">Schülerkunst</h1>
+    <h1 class="start-title" data-id="title">Schülerkunst</h1>
     <div class="start-rule" aria-hidden="true"><span></span><i></i><span></span></div>
-    <p class="start-sub">Bilder und Videos unserer Schülerinnen und Schüler</p>
-    <div class="start-actions">
+    <p class="start-sub" data-id="sub">Bilder und Videos unserer Schülerinnen und Schüler</p>
+    <div class="start-choice" data-id="choice" hidden>
+      <p class="start-choice-label" id="startChoiceLabel">Ausstellung wählen</p>
+      <div class="start-cards" data-id="cards" role="radiogroup" aria-labelledby="startChoiceLabel"></div>
+    </div>
+    <div class="start-actions" data-id="actions">
       <button class="start-enter" data-id="enter" disabled>
         <span data-id="enterLabel">Das Museum öffnet …</span>${svg('arrow', 20)}
       </button>
@@ -107,9 +113,14 @@ const SETTINGS = `
     </footer>
   </form>`;
 
+const count = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+const countLabel = (rooms, works) => `${count(rooms, 'Raum', 'Räume')} · ${count(works, 'Werk', 'Werke')}`;
+
 /**
+ * @typedef {{ id: string, name: string, rooms: number, works: number }} MuseumChoice
  * @param {HTMLElement} host
- * @param {{ onEnter: () => void, onSettings: (s: import('./settings.js').Settings) => void, onLogin: () => void }} opts
+ * @param {{ onEnter: () => void, onSettings: (s: import('./settings.js').Settings) => void, onLogin: () => void,
+ *   onChoose?: (id: string) => void }} opts   onChoose = Besucher hat ein anderes Museum gewählt
  */
 export function createStartScreen(host, opts) {
   const root = document.createElement('div');
@@ -160,6 +171,40 @@ export function createStartScreen(host, opts) {
   $('login').onclick = () => opts.onLogin();
   $('enter').onclick = () => opts.onEnter();
 
+  // ---------- Auswahl der Museen ----------
+  let mode = 'one'; // 'none' | 'one' | 'many'
+  const cards = $('cards');
+  // Pfeiltasten wechseln die Auswahl (das macht der Browser bei Optionsfeldern selbst)
+  cards.addEventListener('change', (e) => opts.onChoose?.(e.target.value));
+
+  function card(m, selected) {
+    const label = document.createElement('label');
+    label.className = 'start-card';
+    const input = document.createElement('input');
+    Object.assign(input, { type: 'radio', name: 'museum', value: m.id, checked: m.id === selected });
+    const name = document.createElement('span');
+    name.className = 'start-card-name';
+    name.textContent = m.name;
+    const meta = document.createElement('span');
+    meta.className = 'start-card-meta';
+    meta.textContent = countLabel(m.rooms, m.works);
+    label.append(input, name, meta);
+    return label;
+  }
+
+  function setTitle(text) {
+    $('title').textContent = text;
+    // lange Namen etwas kleiner, damit sie nicht über mehrere riesige Zeilen laufen
+    $('title').classList.toggle('long', text.length > 14);
+  }
+
+  /** Lädt das Museum im Hintergrund: Knopf sperren, bis es fertig ist. */
+  function loading() {
+    $('enter').disabled = true;
+    $('enterLabel').textContent = 'Das Museum öffnet …';
+    $('meta').textContent = '';
+  }
+
   return {
     root,
     openInfo,
@@ -169,11 +214,40 @@ export function createStartScreen(host, opts) {
       if (error) { $('enterLabel').textContent = error; return; }
       $('enter').disabled = false;
       $('enterLabel').textContent = 'Museum betreten';
-      const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-      $('meta').textContent = `${n(rooms, 'Raum', 'Räume')} · ${n(works, 'Werk', 'Werke')}`;
-      if (!isTouch() && !root.hidden && !document.querySelector('dialog[open]')) $('enter').focus({ preventScroll: true });
+      // bei mehreren Museen stehen die Zahlen schon auf den Karten
+      $('meta').textContent = mode === 'one' ? countLabel(rooms, works) : '';
+      // Fokus nur setzen, wenn er nicht gerade in der Auswahl steht (sonst springen die Pfeiltasten weg)
+      if (!isTouch() && !root.hidden && !document.querySelector('dialog[open]') && !cards.contains(document.activeElement)) {
+        $('enter').focus({ preventScroll: true });
+      }
     },
-    show() { root.hidden = false; root.classList.remove('leaving'); if (!isTouch()) requestAnimationFrame(() => $('enter').focus({ preventScroll: true })); },
+    loading,
+    /**
+     * Zeigt die veröffentlichten Museen: keines = Hinweis, eines = wie bisher, mehrere = Auswahl.
+     * @param {MuseumChoice[]} list
+     * @param {string} [selected]  id des gewählten Museums
+     */
+    setMuseums(list, selected) {
+      mode = list.length === 0 ? 'none' : list.length === 1 ? 'one' : 'many';
+      root.dataset.mode = mode;
+      $('choice').hidden = mode !== 'many';
+      $('enter').hidden = mode === 'none';
+      $('info').hidden = mode === 'none';
+      $('meta').textContent = '';
+      cards.replaceChildren(...(mode === 'many' ? list.map((m) => card(m, selected)) : []));
+      if (mode === 'none') {
+        setTitle('Willkommen');
+        $('sub').textContent = 'Gerade ist keine Ausstellung geöffnet. Bitte schauen Sie später wieder vorbei.';
+      } else {
+        setTitle(mode === 'one' ? list[0].name : 'Willkommen');
+        $('sub').textContent = 'Bilder und Videos unserer Schülerinnen und Schüler';
+        loading();
+      }
+    },
+    show() {
+      root.hidden = false; root.classList.remove('leaving');
+      if (!isTouch() && mode !== 'none') requestAnimationFrame(() => $('enter').focus({ preventScroll: true }));
+    },
     hide() {
       root.classList.add('leaving');
       setTimeout(() => { if (root.classList.contains('leaving')) root.hidden = true; }, 700);
