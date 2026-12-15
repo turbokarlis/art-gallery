@@ -1,4 +1,4 @@
-// Gehen durch das Museum: Tastatur, Maus ziehen, Boden anklicken. Kein Springen.
+// Gehen durch das Museum: Tastatur, Joystick (Touch), Maus ziehen, Boden anklicken. Kein Springen.
 import { RADIUS } from './museum.js';
 
 export const EYE = 1.62;
@@ -14,7 +14,10 @@ export class Player {
     this.walkable = walkable;
     this.x = start.x; this.z = start.z; this.y = EYE;
     this.yaw = start.yaw; this.pitch = 0;
+    this.lookQ = { x: 0, y: 0 }; // noch nicht ausgeführtes Umsehen (Finger)
+    this.lookV = { x: 0, y: 0 }; // Schwung nach dem Loslassen
     this.keys = {};
+    this.axis = { x: 0, y: 0 };   // Joystick auf dem Handy: x = seitwärts, y = vorwärts, je −1 … 1
     this.path = [];   // weitere Wegpunkte nach walkTo (z. B. durch Türen)
     this.walkTo = null;
     this.fly = null;
@@ -23,6 +26,7 @@ export class Player {
 
   get moving() {
     const k = this.keys;
+    if (this.axis.x || this.axis.y) return true;
     return !!(k.KeyW || k.KeyS || k.KeyA || k.KeyD || k.ArrowUp || k.ArrowDown || k.ArrowLeft || k.ArrowRight || k.KeyQ || k.KeyE);
   }
 
@@ -30,6 +34,11 @@ export class Player {
     this.yaw += dx;
     this.pitch = Math.max(-1.1, Math.min(1.1, this.pitch + dy));
   }
+
+  /** Umsehen mit dem Finger: weich nachgeführt, nach dem Loslassen kurz ausrollend. */
+  lookSoft(dx, dy) { this.lookQ.x += dx; this.lookQ.y += dy; }
+  /** Schwung nach dem Loslassen (rad/s); 0 = sofort anhalten. */
+  fling(vx = 0, vy = 0) { this.lookV.x = vx; this.lookV.y = vy; }
 
   pose() { return { x: this.x, y: this.y, z: this.z, yaw: this.yaw, pitch: this.pitch }; }
 
@@ -39,6 +48,7 @@ export class Player {
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     if (instant) { Object.assign(this, { x: p.x, y: p.y, z: p.z, pitch: p.pitch }); this.yaw += dy; onDone?.(); return; }
     this.walkTo = null;
+    this.lookQ = { x: 0, y: 0 }; this.fling();
     this.fly = { t: 0, duration, from: this.pose(), to: { ...p, yaw: this.yaw + dy }, onDone };
   }
 
@@ -73,15 +83,17 @@ export class Player {
       for (const key of ['x', 'y', 'z', 'yaw', 'pitch']) this[key] = f.from[key] + (f.to[key] - f.from[key]) * e;
       if (t >= 1) { this.fly = null; f.onDone?.(); }
     } else if (!this.locked) {
-      const fwd = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
-      const str = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
+      // Tasten und Joystick zusammen; mit dem Joystick geht man stufenlos langsam bis normal schnell
+      const a = this.axis;
+      const fwd = Math.max(-1, Math.min(1, (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0) + a.y));
+      const str = Math.max(-1, Math.min(1, (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0) + a.x));
       const turn = (k.ArrowLeft || k.KeyQ ? 1 : 0) - (k.ArrowRight || k.KeyE ? 1 : 0);
       const run = k.ShiftLeft || k.ShiftRight ? 1.8 : 1;
       this.yaw += turn * 1.7 * dt;
       const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
       const px0 = this.x, pz0 = this.z;
       if (fwd || str) {
-        const n = Math.hypot(fwd, str);
+        const n = Math.max(1, Math.hypot(fwd, str));   // schräg nicht schneller, analog darf langsamer sein
         this.x += ((fx * fwd + rx * str) / n) * SPEED * run * dt;
         this.z += ((fz * fwd + rz * str) / n) * SPEED * run * dt;
         this.walkTo = null; this.path = [];
@@ -100,6 +112,17 @@ export class Player {
       }
       // Augenhöhe bleibt immer gleich: kein Springen, kein Fliegen
       this.y += (EYE - this.y) * Math.min(1, dt * 8);
+    }
+    if (!this.fly) {
+      // Fingerbewegung in ca. 40 ms weich nachziehen: kein Ruckeln, wenn Touch-Ereignisse unregelmäßig kommen
+      const q = this.lookQ, v = this.lookV;
+      q.x += v.x * dt; q.y += v.y * dt;
+      const decay = Math.exp(-dt * 6);   // Schwung ist nach ca. 0,4 s weg
+      v.x *= decay; v.y *= decay;
+      if (Math.abs(v.x) + Math.abs(v.y) < 0.02) this.fling();
+      const a = 1 - Math.exp(-dt * 26);
+      this.look(q.x * a, q.y * a);
+      q.x -= q.x * a; q.y -= q.y * a;
     }
     this.camera.position.set(this.x, this.y, this.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);

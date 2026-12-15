@@ -14,11 +14,23 @@
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+html, body { height: 100%; margin: 0; overscroll-behavior: none; }  /* kein Gummiband-Effekt auf iOS */
 body { background: var(--bg); color: var(--ink); font-family: var(--f-body); overflow: hidden; }
 [hidden] { display: none !important; }
 
-#app { position: relative; width: 100%; height: 100%; overflow: hidden; }
+/* 100dvh: die Adressleiste von iOS Safari schneidet die Leisten unten nicht ab */
+#app { position: relative; width: 100%; height: 100%; height: 100dvh; overflow: hidden; }
+
+/* Im Museum: kein Zoomen (Pinch, Doppeltipp), kein Markieren, kein Kontextmenü bei langem Drücken */
+.museum-view {
+  touch-action: none; -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  --drawer-w: min(400px, 100%);
+  --safe-t: env(safe-area-inset-top, 0px); --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px);
+}
+.museum-view .drawer .body { touch-action: pan-y; overscroll-behavior: contain; }
+@media (pointer: fine) { .museum-view .drawer .body { -webkit-user-select: text; user-select: text; } }
 #stage { position: absolute; inset: 0; touch-action: none; cursor: grab; }
 #stage.dragging { cursor: grabbing; }
 #stage.hover-art { cursor: zoom-in; }
@@ -33,9 +45,11 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   display: flex; align-items: flex-start; gap: 10px;
   top: calc(14px + env(safe-area-inset-top, 0px));
   left: calc(14px + env(safe-area-inset-left, 0px));
+  /* rechts Platz für die runden Menüknöpfe lassen, damit sich auf schmalen Handys nichts überlappt */
+  right: calc(14px + 44px * 2 + 8px + 10px + env(safe-area-inset-right, 0px));
 }
 .brand {
-  pointer-events: auto; display: flex; flex-direction: column; gap: 2px;
+  pointer-events: auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
   padding: 9px 14px; box-shadow: var(--shadow);
 }
@@ -43,6 +57,7 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .brand .room { font-size: 12.5px; color: var(--accent); font-weight: 600; letter-spacing: 0.02em; }
 .brand .room:empty { display: none; }
 .brand .name { font-family: var(--f-display); font-size: 21px; font-weight: 600; line-height: 1.1; }
+.brand > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -69,14 +84,19 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .viewbar {
   position: absolute; z-index: 6; left: 50%; transform: translateX(-50%);
   bottom: calc(18px + env(safe-area-inset-bottom, 0px));
-  display: flex; gap: 8px;
+  display: flex; gap: 8px; max-width: calc(100% - 24px - var(--safe-l, 0px) - var(--safe-r, 0px));
+  transition: left 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
+/* Infos als Seitenleiste offen: Leiste in die Mitte des freien Bereichs */
+.museum-view.info-open .viewbar { left: calc((100% - var(--drawer-w) - var(--safe-r)) / 2); }
 
 .drawer {
-  position: absolute; z-index: 10; top: 0; right: 0; bottom: 0; width: min(400px, 100%);
+  position: absolute; z-index: 10; top: 0; right: 0; bottom: 0;
+  width: calc(var(--drawer-w, min(400px, 100%)) + env(safe-area-inset-right, 0px));
   background: var(--panel); border-left: 1px solid var(--line); box-shadow: var(--shadow);
   display: flex; flex-direction: column;
   padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
   transform: translateX(105%); transition: transform 0.32s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .drawer.open { transform: none; }
@@ -88,15 +108,18 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .icon-btn { width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); display: grid; place-items: center; }
 .icon-btn:hover { background: var(--panel-2); color: var(--ink); }
 .drawer.swiping { transition: none; }
-.drawer .body { overflow: auto; padding: 20px 22px 26px; display: flex; flex-direction: column; gap: 14px; }
+.sheet-grip { display: none; }
+.drawer .body { min-height: 0; overflow: auto; padding: 20px 22px 26px; display: flex; flex-direction: column; gap: 14px; }
 .art-img { background: var(--panel-2); border-radius: 6px; padding: 14px; display: grid; place-items: center; }
 .art-img iframe.video { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 4px; background: #000; }
-.art-img img { max-width: 100%; max-height: 36vh; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2); }
+.art-img { min-width: 0; }
+.art-img img { display: block; max-width: 100%; height: auto; max-height: 36vh; max-height: 36dvh; object-fit: contain; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2); }
 .art-title { font-family: var(--f-display); font-size: 30px; font-weight: 600; line-height: 1.1; margin: 4px 0 0; text-wrap: balance; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; }
-.art-desc { font-size: 15px; line-height: 1.6; margin: 0; white-space: pre-wrap; }
+.art-desc { font-size: 15px; line-height: 1.6; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.facts dd, .art-title { overflow-wrap: anywhere; }
 
 .loading {
   position: absolute; inset: 0; z-index: 30; display: grid; place-items: center;
@@ -106,10 +129,49 @@ button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .loading.gone { opacity: 0; pointer-events: none; }
 
 @media (max-width: 560px) {
-  .brand .room { font-size: 12.5px; color: var(--accent); font-weight: 600; letter-spacing: 0.02em; }
-.brand .room:empty { display: none; }
-.brand .name { font-size: 18px; }
+  .brand .name { font-size: 18px; }
   .art-title { font-size: 25px; }
+}
+
+/* Sehr schmale Handys und Handys quer: kleinere Marke oben links, schmalere Leiste beim Betrachten */
+@media (max-width: 380px), (max-height: 500px) {
+  .brand { padding: 7px 12px; }
+  .brand .eyebrow { display: none; }
+  .viewbar { gap: 6px; }
+  .viewbar .btn { padding: 0 13px; }
+}
+
+/* Handy hochkant: Infos als Blatt von unten (nach unten wegwischen) */
+@media (max-width: 600px) and (orientation: portrait) {
+  .drawer {
+    /* höchstens gut halb so hoch wie der Bildschirm: darüber bleibt das Werk sichtbar */
+    top: auto; left: 0; width: auto; max-height: min(60%, calc(100% - 56px - env(safe-area-inset-top, 0px)));
+    border-left: 0; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0;
+    padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    transform: translateY(105%);
+  }
+  .drawer.open { transform: none; }
+  .sheet-grip { display: block; flex: none; height: 18px; touch-action: none; position: relative; }
+  .sheet-grip::before {
+    content: ""; position: absolute; left: 50%; top: 8px; width: 38px; height: 4px; margin-left: -19px;
+    border-radius: 2px; background: var(--line);
+  }
+  .drawer header { padding-top: 0; touch-action: none; }
+  .drawer .body { padding: 16px 18px 22px; }
+  .art-img img { max-height: 26vh; max-height: 26dvh; }
+  .museum-view.info-open .viewbar { left: 50%; }
+}
+
+/* Handy quer: Seitenleiste bleibt, aber schmaler und kompakter */
+@media (max-height: 500px) and (orientation: landscape) {
+  .museum-view { --drawer-w: min(340px, 46vw); }
+  .drawer header { padding: 6px 8px 6px 18px; }
+  .drawer .body { padding: 12px 18px 18px; gap: 10px; }
+  .art-img { padding: 10px; }
+  .art-img img { max-height: 44vh; max-height: 44dvh; }
+  .art-title { font-size: 23px; }
+  .facts { font-size: 13px; }
+  .art-desc { font-size: 14px; line-height: 1.5; }
 }
 @media (prefers-reduced-motion: reduce) {
   .drawer, .hint, .loading { transition: none; }

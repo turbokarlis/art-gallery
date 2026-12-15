@@ -12,6 +12,7 @@ import { Player } from './player.js';
 import { imageSrc, youtubeEmbed, youtubeThumb, KIND_LABEL } from './store.js';
 import { loadSettings } from './settings.js';
 import { attractShots } from './attract.js';
+import { createJoystick } from './touch.js';
 
 const MARKUP = `
   <div id="stage" aria-label="3D-Museum. Ziehen zum Umsehen, W A S D zum Gehen."></div>
@@ -40,6 +41,7 @@ const MARKUP = `
     <button class="btn" data-id="vNext" aria-label="Nächstes Werk">›</button>
   </div>
   <aside class="drawer" data-id="info" aria-label="Informationen zum Werk">
+    <div class="sheet-grip" aria-hidden="true"></div>
     <header>
       <span class="catno" data-id="infoCat"></span>
       <button class="icon-btn" data-id="infoClose" aria-label="Schließen">
@@ -69,7 +71,10 @@ export function startMuseum(container, data, opts = {}) {
   const stage = container.querySelector('#stage');
   const ac = new AbortController();
   const on = (target, type, fn, o = {}) => target.addEventListener(type, fn, { ...o, signal: ac.signal });
-  const isTouch = matchMedia('(pointer: coarse)').matches;
+  const coarse = matchMedia('(pointer: coarse)');
+  let isTouch = coarse.matches;
+  container.classList.add('museum-view');
+  container.classList.toggle('touch', isTouch);
   let settings = loadSettings();
   let reduceMotion = !settings.smooth;
   let attract = !!opts.attract;
@@ -216,6 +221,7 @@ export function startMuseum(container, data, opts = {}) {
     player.locked = true;
     player.flyTo(viewPose(h.slot, h.w, h.h, camera), { instant: reduceMotion });
     $('viewbar').hidden = false;
+    container.classList.add('viewing');
     $('hint').classList.add('faded');
     // Videos spielen in den Infos
     if (infoOpen() || h.art.kind === 'video') showInfo(id);
@@ -225,6 +231,7 @@ export function startMuseum(container, data, opts = {}) {
     if (!viewing) return;
     viewing = null;
     $('viewbar').hidden = true;
+    container.classList.remove('viewing');
     if (flyBack && returnPose) {
       player.flyTo(returnPose, { instant: reduceMotion, onDone: () => { player.locked = false; } });
     } else {
@@ -279,34 +286,56 @@ export function startMuseum(container, data, opts = {}) {
       return [dt, dd];
     }));
     $('infoDesc').textContent = art.description || '';
+    $('info').querySelector('.body').scrollTop = 0;
     $('info').classList.add('open');
+    container.classList.add('info-open');
   }
   const infoOpen = () => $('info').classList.contains('open');
   const closeInfo = () => {
     $('info').classList.remove('open');
+    container.classList.remove('info-open');
     $('infoMedia').querySelector('iframe')?.remove(); // Video anhalten
   };
   $('infoClose').onclick = closeInfo;
 
-  // Auf dem Handy: Infos nach rechts wegwischen
+  // Auf dem Handy: Infos wegwischen. Als Seitenleiste nach rechts, als Blatt von unten (Hochformat) nach unten.
+  // Mit Touch-Ereignissen statt Pointern, damit das Scrollen im Text das Wischen nicht abbricht.
+  const sheetMode = matchMedia('(max-width: 600px) and (orientation: portrait)');
   {
     const drawer = $('info');
-    let sx = null, sy = 0, dx = 0;
-    on(drawer, 'pointerdown', (e) => { if (e.pointerType === 'mouse') return; sx = e.clientX; sy = e.clientY; dx = 0; });
-    on(drawer, 'pointermove', (e) => {
-      if (sx === null) return;
-      dx = e.clientX - sx;
-      if (Math.abs(e.clientY - sy) > Math.abs(dx) && dx < 20) { sx = null; drawer.style.transform = ''; return; } // senkrecht = scrollen
-      if (dx > 0) { drawer.classList.add('swiping'); drawer.style.transform = `translateX(${dx}px)`; }
-    });
+    const body = drawer.querySelector('.body');
+    let sx = null, sy = 0, d = 0, mode = null, sheet = false;   // mode: null = noch unklar, 'swipe' oder 'scroll'
+    on(drawer, 'touchstart', (e) => {
+      if (e.touches.length !== 1) { sx = null; return; }
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; d = 0; mode = null;
+      sheet = sheetMode.matches;
+    }, { passive: true });
+    on(drawer, 'touchmove', (e) => {
+      if (sx === null || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+      if (!mode) {
+        if (Math.abs(dx) + Math.abs(dy) < 8) return;
+        const atTop = body.scrollTop <= 0 || !body.contains(e.target);
+        mode = sheet
+          ? (dy > 0 && Math.abs(dy) > Math.abs(dx) && atTop ? 'swipe' : 'scroll')
+          : (dx > 0 && Math.abs(dx) > Math.abs(dy) ? 'swipe' : 'scroll');
+      }
+      if (mode !== 'swipe') return;
+      e.preventDefault();
+      d = Math.max(0, sheet ? dy : dx);
+      drawer.classList.add('swiping');
+      drawer.style.transform = sheet ? `translateY(${d}px)` : `translateX(${d}px)`;
+    }, { passive: false });
     const end = () => {
       if (sx === null) return;
       sx = null;
-      drawer.classList.remove('swiping'); drawer.style.transform = '';
-      if (dx > 70) closeInfo();
+      if (mode !== 'swipe') return;
+      drawer.classList.remove('swiping');
+      drawer.style.transform = '';
+      if (d > Math.min(90, (sheet ? drawer.offsetHeight : drawer.offsetWidth) * 0.25)) closeInfo();
     };
-    on(drawer, 'pointerup', end);
-    on(drawer, 'pointercancel', end);
+    on(drawer, 'touchend', end);
+    on(drawer, 'touchcancel', end);
   }
 
   // ---------- Maus und Touch ----------
@@ -314,18 +343,31 @@ export function startMuseum(container, data, opts = {}) {
   const ndc = new THREE.Vector2();
   const pointers = new Map();
 
-  function hitAt(e) {
+  function hitAt(e, ox = 0, oy = 0) {
     const r = renderer.domElement.getBoundingClientRect();
-    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ndc.set(((e.clientX + ox - r.left) / r.width) * 2 - 1, -((e.clientY + oy - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     return ray.intersectObjects([...pickables, ...museum.blockers, ...museum.floors], false)[0] || null;
   }
 
+  /** Touch erkannt (auch auf Laptops mit Touchscreen): Joystick einblenden. */
+  function setTouch(t) {
+    if (isTouch === t) return;
+    isTouch = t;
+    container.classList.toggle('touch', t);
+    updateHint();
+  }
+  on(coarse, 'change', () => setTouch(coarse.matches));
+  // Älteres iOS Safari zoomt mit zwei Fingern trotz touch-action: hier abfangen
+  on(container, 'gesturestart', (e) => e.preventDefault());
+
   on(stage, 'pointerdown', (e) => {
+    if (e.pointerType === 'touch') setTouch(true);
     if (attract) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     stage.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0 });
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0, vx: 0, vy: 0, t: e.timeStamp });
+    player.fling();   // Finger aufsetzen hält den Schwung an
     stage.classList.add('dragging');
   });
 
@@ -335,8 +377,20 @@ export function startMuseum(container, data, opts = {}) {
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY; p.moved += Math.abs(dx) + Math.abs(dy);
     if (p.moved > 5 && !viewing) {
-      const k = (isTouch ? 0.006 : 0.0042) * settings.sensitivity;
-      player.look(dx * k, dy * k);   // Umsehen geht auch, während man zu einem angeklickten Punkt läuft
+      // Umsehen geht auch, während man zu einem angeklickten Punkt läuft
+      if (e.pointerType === 'mouse') {
+        const k = 0.0042 * settings.sensitivity;
+        player.look(dx * k, dy * k);
+      } else {
+        // Finger: der Raum bewegt sich etwa so weit wie der Finger (Punkt unter dem Finger bleibt fast darunter),
+        // senkrecht etwas gedämpft, damit man beim Drehen nicht ungewollt nach oben/unten kippt.
+        const k = (THREE.MathUtils.degToRad(camera.fov) / (stage.clientHeight || 800)) * 1.6 * settings.sensitivity;
+        const lx = dx * k, ly = dy * k * 0.6;
+        player.lookSoft(lx, ly);
+        const dt = Math.max(1, e.timeStamp - p.t) / 1000;
+        p.t = e.timeStamp;
+        p.vx = p.vx * 0.6 + (lx / dt) * 0.4; p.vy = p.vy * 0.6 + (ly / dt) * 0.4;
+      }
       interacted();
     }
   });
@@ -346,6 +400,11 @@ export function startMuseum(container, data, opts = {}) {
     if (!p) return;
     pointers.delete(e.pointerId);
     if (!pointers.size) stage.classList.remove('dragging');
+    // Kurz ausrollen lassen, aber nur wenn der Finger beim Loslassen noch in Bewegung war
+    if (e.type === 'pointerup' && e.pointerType !== 'mouse' && p.moved > 6 && e.timeStamp - p.t < 60 && !viewing) {
+      const cap = 4;
+      player.fling(Math.max(-cap, Math.min(cap, p.vx)) * 0.5, Math.max(-cap, Math.min(cap, p.vy)) * 0.3);
+    }
     if (e.type === 'pointerup' && p.moved <= 6) click(e);
   }
   on(stage, 'pointerup', endPointer);
@@ -353,7 +412,15 @@ export function startMuseum(container, data, opts = {}) {
   on(stage, 'pointerleave', () => { marker.visible = false; });
 
   function click(e) {
-    const hit = hitAt(e);
+    let hit = hitAt(e);
+    // Mit dem Finger sind die Schilder klein: ein Tipp knapp daneben zählt auch
+    if (e.pointerType !== 'mouse' && !['info', 'art'].includes(hit?.object.userData.kind)) {
+      const R = 20;
+      for (let i = 0; i < 8; i++) {
+        const h = hitAt(e, Math.cos((i * Math.PI) / 4) * R, Math.sin((i * Math.PI) / 4) * R);
+        if (h?.object.userData.kind === 'info') { hit = h; break; }
+      }
+    }
     const kind = hit?.object.userData.kind;
     if (kind === 'info') { showInfo(hit.object.userData.artId); return; }
     // Ein Klick irgendwo in den Raum schließt die Infos
@@ -422,13 +489,30 @@ export function startMuseum(container, data, opts = {}) {
     }
   });
   on(window, 'keyup', (e) => { player.keys[e.code] = false; });
-  on(window, 'blur', () => { player.keys = {}; });
+  on(window, 'blur', () => { player.keys = {}; joystick.release(); });
+
+  // ---------- Joystick (Handy, Tablet) ----------
+  const joystick = createJoystick(container, {
+    signal: ac.signal,
+    onChange(x, y) {
+      player.axis = { x, y };
+      if ((!x && !y) || attract) return;
+      // Losgehen schließt die Infos und beendet das Betrachten, wie mit der Tastatur
+      if (infoOpen()) closeInfo();
+      if (viewing) leaveView({ flyBack: false });
+      player.goTo([]);
+      interacted();
+    },
+  });
 
   // ---------- Hinweis ----------
   const hint = $('hint');
-  hint.innerHTML = isTouch
-    ? '<b>Ziehen</b> zum Umsehen · <b>Boden antippen</b> zum Hingehen · <b>Bild antippen</b> zum Vergrößern'
-    : '<b>Ziehen</b> zum Umsehen · <b>W A S D</b> oder <b>Boden anklicken</b> zum Gehen · <b>Bild anklicken</b> zum Vergrößern';
+  function updateHint() {
+    hint.innerHTML = isTouch
+      ? '<span><b>Joystick</b> zum Gehen</span><span><b>Wischen</b> zum Umsehen</span><span><b>Boden</b> oder <b>Bild antippen</b></span>'
+      : '<b>Ziehen</b> zum Umsehen · <b>W A S D</b> oder <b>Boden anklicken</b> zum Gehen · <b>Bild anklicken</b> zum Vergrößern';
+  }
+  updateHint();
   let hinted = !settings.hints;
   if (hinted) hint.classList.add('faded');
   function interacted() {
@@ -450,6 +534,37 @@ export function startMuseum(container, data, opts = {}) {
   }
   on(window, 'resize', resize);
 
+  // Werk betrachten und Infos offen: das Bild rückt in den freien Teil des Bildschirms
+  // (über das Blatt von unten bzw. neben die Seitenleiste), statt dahinter zu verschwinden.
+  const framing = { k: 1, x: 0, y: 0 };   // Maßstab und Verschiebung der Bildmitte in Pixeln
+  function updateFraming(dt) {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    let k = 1, x = 0, y = 0;
+    if (viewing && infoOpen() && w && h) {
+      const d = $('info');
+      let fy = 0, fw = w, fh = h;
+      if (sheetMode.matches) {
+        fy = container.querySelector('.topbar').getBoundingClientRect().bottom - stage.getBoundingClientRect().top + 8;
+        fh = h - d.offsetHeight - fy;
+      } else fw = w - d.offsetWidth;
+      k = Math.max(0.3, Math.min(1, fw / w, fh / h));
+      x = fw / 2 - w / 2; y = fy + fh / 2 - h / 2;
+    }
+    const a = reduceMotion ? 1 : Math.min(1, dt * 8);
+    framing.k += (k - framing.k) * a; framing.x += (x - framing.x) * a; framing.y += (y - framing.y) * a;
+    if (k === 1 && !x && !y && Math.abs(framing.k - 1) < 0.002 && Math.abs(framing.x) < 0.5 && Math.abs(framing.y) < 0.5) {
+      Object.assign(framing, { k: 1, x: 0, y: 0 });
+      if (camera.view?.enabled) camera.clearViewOffset();
+      return;
+    }
+    const f = framing;
+    camera.setViewOffset(w * f.k, h * f.k, -(w / 2 + f.x - (w * f.k) / 2), -(h / 2 + f.y - (h * f.k) / 2), w, h);
+  }
+  // Drehen des Handys, Adressleiste im Browser, Editor-Fenster: die Bühne selbst beobachten
+  const ro = new ResizeObserver(() => resize());
+  ro.observe(stage);
+  ac.signal.addEventListener('abort', () => ro.disconnect());
+
   // Nachbearbeitung: weiche Verschattung in Ecken und unter Möbeln (Ambient Occlusion), nur bei „Hoch“
   let aoComposer = null;
   function makeComposer() {
@@ -469,8 +584,20 @@ export function startMuseum(container, data, opts = {}) {
   function applyQuality() {
     const dpr = window.devicePixelRatio || 1;
     const q = settings.quality;
-    const ratio = attract ? Math.min(dpr, 1) * 0.5 : q === 'hoch' ? Math.min(dpr, 2) : q === 'mittel' ? Math.min(dpr, 1.5) : 1;
+    // Handys haben oft 3 Bildpunkte je Pixel: mehr als 2 sieht man kaum, kostet aber viel Akku
+    const ratio = attract ? Math.min(dpr, 1) * 0.5
+      : q === 'hoch' ? Math.min(dpr, 2)
+      : q === 'mittel' ? Math.min(dpr, isTouch ? 1.25 : 1.5)
+      : 1;
     renderer.setPixelRatio(ratio);
+    aoComposer?.setPixelRatio(ratio);
+    // Schattenkarte: scharf bei „Hoch“, bei „Mittel“ kleiner, bei „Schnell“ ganz ohne Schatten
+    const mapSize = q === 'hoch' ? 2048 : 1024;
+    if (sun.shadow.mapSize.x !== mapSize) {
+      sun.shadow.mapSize.set(mapSize, mapSize);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
     const shadows = q !== 'schnell';
     if (renderer.shadowMap.enabled !== shadows) {
       renderer.shadowMap.enabled = shadows;
@@ -483,11 +610,12 @@ export function startMuseum(container, data, opts = {}) {
 
   let last = performance.now();
   let spotT = 0;
-  renderer.setAnimationLoop((now) => {
+  function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (attract) runAttract(dt);
     player.update(dt);
+    updateFraming(dt);
     updateRoom();
     spotT -= dt;
     if (spotT <= 0 && hung.size) { spotT = 0.25; aimSpots(); }
@@ -498,6 +626,21 @@ export function startMuseum(container, data, opts = {}) {
       if (pulseT <= 0) { marker.visible = false; marker.scale.setScalar(1); }
     }
     if (composer) composer.render(); else renderer.render(scene, camera);
+  }
+  renderer.setAnimationLoop(frame);
+
+  // Im Hintergrund (anderer Tab, Handy gesperrt) nicht weiterrechnen: spart Akku
+  on(document, 'visibilitychange', () => {
+    if (document.hidden) {
+      renderer.setAnimationLoop(null);
+      player.keys = {};
+      joystick.release();
+      pointers.clear();
+      stage.classList.remove('dragging');
+    } else {
+      last = performance.now();
+      renderer.setAnimationLoop(frame);
+    }
   });
 
   // ---------- Rundflug für die Startseite ----------
@@ -533,7 +676,7 @@ export function startMuseum(container, data, opts = {}) {
     if (!attract) return;
     attract = false;
     container.classList.remove('attract');
-    Object.assign(player, startPose, { fly: null, walkTo: null, path: [], keys: {}, locked: false });
+    Object.assign(player, startPose, { fly: null, walkTo: null, path: [], keys: {}, axis: { x: 0, y: 0 }, locked: false });
     fade.style.opacity = '0';
     currentRoom = null;
     applyQuality();
@@ -544,6 +687,7 @@ export function startMuseum(container, data, opts = {}) {
     if (attract) return;
     closeInfo();
     leaveView({ flyBack: false });
+    joystick.release();
     attract = true;
     container.classList.add('attract');
     applyQuality();

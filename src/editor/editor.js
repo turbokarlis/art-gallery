@@ -19,6 +19,15 @@ const STEPS = [
 ];
 const WELCOME_KEY = 'gallerie:editor:willkommen';
 
+// Touch-Geräte (Tablet, Handy): Texte sagen dann „tippen“ statt „klicken“.
+// Schmale Hochformat-Bildschirme: Seitenleiste liegt als Blatt unter dem Plan („unten“ statt „links“).
+const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false });
+const isTouch = () => mq('(pointer: coarse)').matches || (mq('(hover: none)').matches && navigator.maxTouchPoints > 0);
+const isStacked = () => mq('(max-width: 720px) and (orientation: portrait)').matches;
+const isShort = () => mq('(max-height: 520px) and (orientation: landscape)').matches;
+/** Wählt den passenden Text für Maus oder Finger. */
+const tm = (mouse, touch) => (isTouch() ? touch : mouse);
+
 // ---------- kleine Helfer ----------
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -67,6 +76,7 @@ const ICONS = {
   'chevron-right': 'M9 5l7 7-7 7',
   'chevron-down': 'M6 9l6 6 6-6',
   home: 'M3.5 10.5L12 4l8.5 6.5M6 9v10h4.5v-5h3v5H18V9',
+  fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
 };
 function icon(name, size = 18) {
   return sv('svg', { class: 'ed-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, sv('path', { d: ICONS[name] }));
@@ -119,18 +129,37 @@ export function startEditor(opts) {
   const stage = h('main', { class: 'ed-stage' });
   const toastEl = h('div', { class: 'ed-toast', role: 'status', 'aria-live': 'polite' });
 
-  document.body.append(
-    h('header', { class: 'ed-top' },
+  // Erklärung zum Hinweisschild: mit der Maus als Tooltip, mit dem Finger per Antippen
+  const badgeInfo = opts.mode === 'probe'
+    ? 'Alles wird nur in diesem Browser gespeichert. Besucher sehen davon noch nichts.'
+    : 'Änderungen werden vorerst nur in diesem Browser gespeichert, bis die Online-Speicherung eingerichtet ist.';
+  const topEl = h('header', { class: 'ed-top' },
       h('div', { class: 'ed-brand' }, h('span', { class: 'ed-name' }, 'Museum'),
-        h('span', { class: 'ed-badge', title: opts.mode === 'probe'
-          ? 'Alles wird nur in diesem Browser gespeichert. Besucher sehen davon noch nichts.'
-          : 'Änderungen werden vorerst nur in diesem Browser gespeichert, bis die Online-Speicherung eingerichtet ist.' },
+        h('span', { class: 'ed-badge', title: badgeInfo, role: 'button', tabindex: '0', onclick: () => toast(badgeInfo, 5000),
+          onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toast(badgeInfo, 5000); } } },
         opts.mode === 'probe' ? 'Probemodus' : 'Noch nicht online')),
       stepper,
-      h('div', { class: 'ed-topactions' }, statusEl, undoBtn, helpBtn, homeBtn, logoutBtn)),
-    stage,
-    toastEl,
-  );
+      h('div', { class: 'ed-topactions' }, statusEl, undoBtn, helpBtn, homeBtn, logoutBtn));
+  document.body.append(topEl, stage, toastEl);
+
+  /** Passt die Schritt-Steuerung nicht neben Name und Knöpfe (Handy, Tablet hochkant), kommt sie in eine zweite Zeile. */
+  function fitTop() {
+    const [brand, steps, actions] = topEl.children;
+    topEl.classList.remove('wrap', 'tight');
+    const cs = getComputedStyle(topEl);
+    const room = topEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2 * parseFloat(cs.columnGap || 0);
+    // Breite des Inhalts messen (die Spalten selbst sind dehnbar)
+    const inner = (el) => {
+      const kids = [...el.children].filter((k) => k.offsetWidth);
+      return kids.reduce((w, k) => w + k.offsetWidth + parseFloat(getComputedStyle(k).marginLeft) + parseFloat(getComputedStyle(k).marginRight), 0)
+        + Math.max(0, kids.length - 1) * (parseFloat(getComputedStyle(el).columnGap) || 0);
+    };
+    const b = inner(brand), st = steps.scrollWidth, a = inner(actions);
+    topEl.classList.toggle('wrap', b + st + a > room);
+    // passt nur, wenn die Schritte nicht genau mittig stehen müssen
+    topEl.classList.toggle('tight', b + st + a <= room && st + 2 * Math.max(b, a) > room);
+  }
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => fitTop()).observe(topEl);
 
   // ---------- Speichern, Rückgängig ----------
   let saveTimer = 0;
@@ -252,21 +281,54 @@ export function startEditor(opts) {
       class: 'ed-step' + (s.id === step ? ' on' : ''), 'aria-current': s.id === step ? 'step' : null, title: `${s.label} · ${counts[s.id]}`,
       onclick: () => goStep(s.id),
     }, icon(STEP_ICONS[s.id], 16), h('span', { class: 'ed-step-label' }, STEP_SHORT[s.id]))));
+    fitTop();
   }
   function intro() {
     const s = STEPS[step - 1];
-    return h('div', { class: 'ed-intro' }, h('span', { class: 'ed-intro-step' }, `Schritt ${s.id} von 4`), h('h1', {}, s.label), h('p', {}, s.lead));
+    let lead = s.lead;
+    if (s.id === 3) lead = `Wählen Sie ${isStacked() ? 'unten' : 'links'} ein Werk und ${tm('klicken', 'tippen')} Sie dann im Raum auf einen freien Platz an der Wand.`;
+    if (s.id === 2 && isTouch()) lead = 'Laden Sie die Bilder der Schülerinnen und Schüler hoch (auch direkt mit der Kamera) und tragen Sie Titel, Initialen und Jahr ein.';
+    return h('div', { class: 'ed-intro' }, h('span', { class: 'ed-intro-step' }, `Schritt ${s.id} von 4`), h('h1', {}, s.label), h('p', {}, lead));
   }
 
   let needFit = true;
+  let sheetOpen = false;     // Handy hochkant: Blatt unter dem Plan groß (true) oder klein
+  let shownSel = null;       // zuletzt gezeigter ausgewählter Raum (dann Seitenleiste nach oben)
   function render() {
     renderStepper();
-    const scrollers = [...stage.querySelectorAll('[data-keep-scroll]')].map((el) => [el.dataset.keepScroll, el.scrollTop]);
+    let scrollers = [...stage.querySelectorAll('[data-keep-scroll]')].map((el) => [el.dataset.keepScroll, el.scrollTop]);
+    // Neu ausgewählter Raum: Karte steht oben in der Seitenleiste, also dorthin scrollen
+    if (step === 1 && selRoom !== shownSel) scrollers = scrollers.filter(([k]) => k !== 'rooms');
+    shownSel = step === 1 ? selRoom : null;
     if (step === 1) renderRooms();
     else if (step === 2) renderWorks();
     else if (step === 3) renderHang();
     else renderView();
     for (const [k, top] of scrollers) { const el = stage.querySelector(`[data-keep-scroll="${k}"]`); if (el) el.scrollTop = top; }
+  }
+
+  /** Griff des Blatts (nur auf schmalen Bildschirmen sichtbar): Antippen oder Wischen macht es groß oder klein. */
+  function sheetHandle(label) {
+    let sy = null;
+    const toggle = (open = !sheetOpen) => {
+      if (open === sheetOpen) return;
+      sheetOpen = open;
+      stage.querySelector('.ed-split')?.classList.toggle('sheet-open', sheetOpen);
+      btn.setAttribute('aria-expanded', String(sheetOpen));
+      btn.querySelector('.ed-sheet-text').textContent = sheetOpen ? 'Kleiner' : label;
+    };
+    const btn = h('button', {
+      class: 'ed-sheet-handle', 'aria-expanded': String(sheetOpen),
+      // Nach einem Wisch kein zusätzliches Antippen auswerten
+      onclick: () => { if (btn.dataset.swiped) delete btn.dataset.swiped; else toggle(); },
+      onpointerdown: (e) => { sy = e.clientY; },
+      onpointerup: (e) => {
+        if (sy == null) return;
+        const dy = e.clientY - sy; sy = null;
+        if (Math.abs(dy) > 24) { toggle(dy < 0); btn.dataset.swiped = '1'; setTimeout(() => delete btn.dataset.swiped, 400); }
+      },
+    }, h('span', { class: 'ed-sheet-grip', 'aria-hidden': 'true' }), h('span', { class: 'ed-sheet-text' }, sheetOpen ? 'Kleiner' : label));
+    return btn;
   }
 
   // ======================================================================
@@ -276,13 +338,15 @@ export function startEditor(opts) {
     const plan = planView({ mode: 'rooms' });
     const r = selRoom && placedRoom(selRoom);
     const side = h('aside', { class: 'ed-side', 'data-keep-scroll': 'rooms' },
+      sheetHandle(r ? 'Raum bearbeiten' : 'Räume hinzufügen'),
       intro(),
       r ? roomCard(r) : h('div', { class: 'ed-howto' },
         h('h2', {}, 'So geht’s'),
         h('ol', {},
-          h('li', {}, 'Unten eine Raumvorlage anklicken: Der Raum wird neben einen bestehenden gestellt.'),
-          h('li', {}, 'Einen Raum im Plan ', h('b', {}, 'anklicken'), ', um ihn zu benennen, zu drehen oder zu entfernen.'),
-          h('li', {}, 'Einen Raum mit gedrückter Maustaste ', h('b', {}, 'ziehen'), ', um ihn zu verschieben.'))),
+          h('li', {}, `Unten eine Raumvorlage ${tm('anklicken', 'antippen')}: Der Raum wird neben einen bestehenden gestellt.`),
+          h('li', {}, 'Einen Raum im Plan ', h('b', {}, tm('anklicken', 'antippen')), ', um ihn zu benennen, zu drehen oder zu entfernen.'),
+          h('li', {}, tm('Einen Raum mit gedrückter Maustaste ', 'Einen Raum mit dem Finger '), h('b', {}, 'ziehen'), ', um ihn zu verschieben.'),
+          isTouch() && h('li', {}, 'Mit ', h('b', {}, 'zwei Fingern'), ' den Plan größer, kleiner oder zur Seite schieben.'))),
       h('h2', { class: 'ed-h' }, 'Raum hinzufügen'),
       h('div', { class: 'ed-presets' }, Object.entries(ROOM_TYPES).map(([type, t]) =>
         h('button', { class: 'ed-preset', onclick: () => addRoom(type) },
@@ -291,7 +355,7 @@ export function startEditor(opts) {
           h('span', { class: 'ed-preset-size' }, `${t.w} × ${t.d} m`),
           h('span', { class: 'ed-preset-add', 'aria-hidden': 'true' }, '+')))),
     );
-    stage.replaceChildren(h('div', { class: 'ed-split' }, side, plan.el));
+    stage.replaceChildren(h('div', { class: 'ed-split' + (sheetOpen ? ' sheet-open' : '') }, side, plan.el));
     plan.draw();
   }
 
@@ -412,7 +476,7 @@ export function startEditor(opts) {
     },
     h('span', { class: 'ed-drop-icon' }, icon('upload', 28)),
     h('span', { class: 'ed-drop-title' }, 'Bilder hochladen'),
-    h('span', { class: 'ed-drop-sub' }, 'Hier klicken oder Bilddateien hierher ziehen. Mehrere auf einmal gehen auch.'),
+    h('span', { class: 'ed-drop-sub' }, tm('Hier klicken oder Bilddateien hierher ziehen. Mehrere auf einmal gehen auch.', 'Hier tippen: Fotos auswählen oder mit der Kamera aufnehmen.')),
     fileInput);
 
     const examples = data.artworks.filter((a) => a.example);
@@ -506,7 +570,7 @@ export function startEditor(opts) {
         commit(() => data.artworks.unshift(art));
         videoForm = false; editArt = art.id; filter.chip = 'alle';
         render();
-        toast('Video hinzugefügt. Bitte rechts Initialen und Jahr ergänzen.');
+        toast(`Video hinzugefügt. Bitte ${innerWidth > 1000 ? 'rechts ' : ''}Initialen und Jahr ergänzen.`);
       },
     },
     h('label', { class: 'ed-label', for: 'ytlink' }, 'Link zum YouTube-Video'),
@@ -544,7 +608,7 @@ export function startEditor(opts) {
     editArt = added[0].id;
     if (step !== 2) step = 2;
     render();
-    toast(added.length === 1 ? 'Bild hinzugefügt. Bitte rechts Titel, Initialen und Jahr prüfen.' : `${added.length} Bilder hinzugefügt. Bitte bei jedem Titel, Initialen und Jahr ergänzen („Angaben fehlen“).`, 6000);
+    toast(added.length === 1 ? `Bild hinzugefügt. Bitte ${innerWidth > 1000 ? 'rechts ' : ''}Titel, Initialen und Jahr prüfen.` : `${added.length} Bilder hinzugefügt. Bitte bei jedem Titel, Initialen und Jahr ergänzen („Angaben fehlen“).`, 6000);
   }
 
   function detailsDrawer(a) {
@@ -686,40 +750,52 @@ export function startEditor(opts) {
 
     // Links: Werke zum Aufhängen
     const hungIds = new Set(Object.values(data.hangings));
-    const q = hangFilter.q.trim().toLowerCase();
-    const list = data.artworks.filter((a) => (!hangFilter.onlyFree || !hungIds.has(a.id) || a.id === pickArt)
-      && (!q || [a.title, a.initials, a.year, ...Object.values(a.tags || {})].join(' ').toLowerCase().includes(q)));
+    const listEl = h('div', { class: 'ed-list' });
+    // Beim Tippen in die Suche nur die Liste neu füllen: Das Suchfeld bleibt dasselbe, die Handy-Tastatur bleibt offen.
+    function fillList() {
+      const q = hangFilter.q.trim().toLowerCase();
+      const list = data.artworks.filter((a) => (!hangFilter.onlyFree || !hungIds.has(a.id) || a.id === pickArt)
+        && (!q || [a.title, a.initials, a.year, ...Object.values(a.tags || {})].join(' ').toLowerCase().includes(q)));
+      listEl.replaceChildren(...(list.length ? list.map(listItem) : [h('p', { class: 'ed-empty' },
+        !data.artworks.length ? 'Noch keine Werke. ' : q ? 'Kein Werk passt zur Suche.' : 'Alle Werke hängen schon. ',
+        !data.artworks.length && h('button', { class: 'ed-link', onclick: () => goStep(2) }, 'Werke hochladen'),
+        // Direkt als Knopf, weil der Haken auf dem Handy im kleinen Blatt nicht zu sehen ist
+        data.artworks.length > 0 && !q && hangFilter.onlyFree && h('button', { class: 'ed-link', onclick: () => { hangFilter.onlyFree = false; render(); } }, 'Auch aufgehängte Werke zeigen'))]));
+    }
+    const listItem = (a) => {
+      const slot = slotOfArt(a.id);
+      return h('button', {
+        class: 'ed-listitem' + (pickArt === a.id ? ' on' : ''), draggable: 'true', 'aria-pressed': String(pickArt === a.id),
+        onclick: () => {
+          if (pickSlot && !data.hangings[pickSlot]) { hangArt(a.id, pickSlot); return; }
+          pickArt = pickArt === a.id ? null : a.id; pickSlot = null; render();
+        },
+        ondragstart: (e) => { e.dataTransfer.setData('text/x-art', a.id); e.dataTransfer.effectAllowed = 'move'; document.body.classList.add('ed-dragging-art'); },
+        ondragend: () => document.body.classList.remove('ed-dragging-art'),
+      },
+      thumbEl(a, 'ed-listthumb'),
+      h('span', { class: 'ed-listtext' },
+        h('span', { class: 'ed-art-title' }, a.title || 'Ohne Titel'),
+        h('span', { class: 'ed-art-meta' }, slot ? `hängt: ${roomName(slot.room)}` : artLine(a) || '–')));
+    };
+    fillList();
     const side = h('aside', { class: 'ed-side', 'data-keep-scroll': 'hang' },
+      sheetHandle('Alle Werke zeigen'),
       intro(),
       h('div', { class: 'ed-howto' },
         h('ol', {},
-          h('li', { class: pickArt ? 'done' : 'now' }, 'Unten ein Werk anklicken'),
-          h('li', { class: pickArt ? 'now' : '' }, 'Im Raum rechts einen freien Platz (', h('span', { class: 'ed-freebox' }, '+'), ') anklicken'))),
-      h('input', { class: 'ed-input ed-hangsearch', type: 'search', placeholder: 'Werk suchen …', value: hangFilter.q, 'aria-label': 'Werk suchen', oninput: (e) => { hangFilter.q = e.target.value; const pos = e.target.selectionStart; render(); const n = stage.querySelector('.ed-hangsearch'); n.focus(); n.setSelectionRange(pos, pos); } }),
+          h('li', { class: pickArt ? 'done' : 'now' }, `Unten ein Werk ${tm('anklicken', 'antippen')}`),
+          h('li', { class: pickArt ? 'now' : '' }, `Im Raum ${isStacked() ? 'oben' : 'rechts'} einen freien Platz (`, h('span', { class: 'ed-freebox' }, '+'), `) ${tm('anklicken', 'antippen')}`))),
+      h('input', { class: 'ed-input ed-hangsearch', type: 'search', placeholder: 'Werk suchen …', value: hangFilter.q, 'aria-label': 'Werk suchen', oninput: (e) => { hangFilter.q = e.target.value; fillList(); } }),
       h('label', { class: 'ed-check' }, h('input', { type: 'checkbox', checked: hangFilter.onlyFree, onchange: (e) => { hangFilter.onlyFree = e.target.checked; render(); } }), 'Nur Werke zeigen, die noch nicht hängen'),
-      h('div', { class: 'ed-list' }, list.length ? list.map((a) => {
-        const slot = slotOfArt(a.id);
-        return h('button', {
-          class: 'ed-listitem' + (pickArt === a.id ? ' on' : ''), draggable: 'true', 'aria-pressed': String(pickArt === a.id),
-          onclick: () => {
-            if (pickSlot && !data.hangings[pickSlot]) { hangArt(a.id, pickSlot); return; }
-            pickArt = pickArt === a.id ? null : a.id; pickSlot = null; render();
-          },
-          ondragstart: (e) => { e.dataTransfer.setData('text/x-art', a.id); e.dataTransfer.effectAllowed = 'move'; document.body.classList.add('ed-dragging-art'); },
-          ondragend: () => document.body.classList.remove('ed-dragging-art'),
-        },
-        thumbEl(a, 'ed-listthumb'),
-        h('span', { class: 'ed-listtext' },
-          h('span', { class: 'ed-art-title' }, a.title || 'Ohne Titel'),
-          h('span', { class: 'ed-art-meta' }, slot ? `hängt: ${roomName(slot.room)}` : artLine(a) || '–')));
-      }) : h('p', { class: 'ed-empty' }, data.artworks.length ? 'Alle Werke hängen schon. Haken oben entfernen, um alle zu sehen.' : 'Noch keine Werke. ', !data.artworks.length && h('button', { class: 'ed-link', onclick: () => goStep(2) }, 'Werke hochladen'))),
+      listEl,
     );
 
     // Rechts: Raumwahl, Plan, Statusleiste
     const roomNav = roomNavigator();
     const plan = planView({ mode: 'hang' });
     const statusBar = hangStatus();
-    stage.replaceChildren(h('div', { class: 'ed-split' }, side, h('div', { class: 'ed-hangmain' }, roomNav, h('div', { class: 'ed-hangplan' }, plan.el, miniMap()), statusBar)));
+    stage.replaceChildren(h('div', { class: 'ed-split ed-split-hang' + (sheetOpen ? ' sheet-open' : '') }, side, h('div', { class: 'ed-hangmain' }, roomNav, h('div', { class: 'ed-hangplan' }, plan.el, miniMap()), statusBar)));
     plan.draw();
   }
 
@@ -772,7 +848,7 @@ export function startEditor(opts) {
       const a = artOf(pickArt);
       bar.classList.add('active');
       bar.append(thumbEl(a, 'ed-listthumb'),
-        h('span', { class: 'ed-statusbar-text' }, h('b', {}, `„${a.title || 'Ohne Titel'}“ ausgewählt. `), 'Klicken Sie jetzt im Raum auf einen freien Platz.'),
+        h('span', { class: 'ed-statusbar-text' }, h('b', {}, `„${a.title || 'Ohne Titel'}“ ausgewählt. `), tm('Klicken Sie jetzt im Raum auf einen freien Platz.', 'Tippen Sie jetzt im Raum auf einen freien Platz.')),
         h('button', { class: 'ed-btn', onclick: () => { pickArt = null; render(); } }, 'Abbrechen'));
     } else if (pickSlot && slotOf(pickSlot)) {
       const s = slotOf(pickSlot);
@@ -785,14 +861,14 @@ export function startEditor(opts) {
           h('button', { class: 'ed-btn', onclick: () => { const t = a.title; unhang(a.id); pickSlot = null; render(); toast(`„${t || 'Ohne Titel'}“ abgehängt. Es bleibt in der Sammlung.`); } }, 'Abhängen'),
           h('button', { class: 'ed-x', 'aria-label': 'Auswahl aufheben', onclick: () => { pickSlot = null; render(); } }, '×'));
       } else {
-        bar.append(h('span', { class: 'ed-statusbar-text' }, h('b', {}, `Freier Platz: ${slotLabel(s)}. `), 'Klicken Sie links auf das Werk, das hier hängen soll.'),
+        bar.append(h('span', { class: 'ed-statusbar-text' }, h('b', {}, `Freier Platz: ${slotLabel(s)}. `), `${tm('Klicken', 'Tippen')} Sie ${isStacked() ? 'unten' : 'links'} auf das Werk, das hier hängen soll.`),
           h('button', { class: 'ed-btn', onclick: () => { pickSlot = null; render(); } }, 'Abbrechen'));
       }
     } else {
       const r = placedRoom(hangRoom);
       const slots = layout.slots.filter((s) => s.room === hangRoom);
       const used = slots.filter((s) => data.hangings[s.key]).length;
-      bar.append(h('span', { class: 'ed-statusbar-text' }, h('b', {}, r?.name), ` · ${used} von ${slots.length} Plätzen belegt. Bilder ziehen oder anklicken; ein Platz mit Bild zeigt beim Anklicken, was dort hängt.`));
+      bar.append(h('span', { class: 'ed-statusbar-text' }, h('b', {}, r?.name), ` · ${used} von ${slots.length} Plätzen belegt. ${isStacked() ? 'Unten ein Werk antippen, dann oben einen freien Platz.' : isShort() ? `Links ein Werk ${tm('anklicken', 'antippen')}, dann einen freien Platz.` : tm('Bilder ziehen oder anklicken; ein Platz mit Bild zeigt beim Anklicken, was dort hängt.', 'Erst ein Werk antippen, dann einen freien Platz. Ein Platz mit Bild zeigt beim Antippen, was dort hängt.')}`));
     }
     return bar;
   }
@@ -845,7 +921,8 @@ export function startEditor(opts) {
         h('label', { class: 'ed-label', for: 'tourStart' }, 'Rundgang beginnt in'),
         h('div', { class: 'ed-row' }, startSel,
           h('button', { class: 'ed-btn ed-primary ed-btn-big', disabled: !layout.rooms.length, onclick: () => openTour(startSel.value) }, '▶ Rundgang starten')),
-        h('p', { class: 'ed-small' }, 'Im Rundgang: mit der Maus ziehen zum Umsehen, W A S D oder Boden anklicken zum Gehen, Bild anklicken zum Vergrößern. Oben links geht es zurück zum Editor.')),
+        h('p', { class: 'ed-small' }, tm('Im Rundgang: mit der Maus ziehen zum Umsehen, W A S D oder Boden anklicken zum Gehen, Bild anklicken zum Vergrößern. Oben links geht es zurück zum Editor.',
+          'Im Rundgang: mit dem Finger wischen zum Umsehen, auf den Boden tippen zum Gehen, Bild antippen zum Vergrößern. Oben links geht es zurück zum Editor.'))),
       h('h2', { class: 'ed-h' }, todos.length ? 'Noch zu erledigen' : 'Alles erledigt'),
       todos.length
         ? h('ul', { class: 'ed-todos' }, todos.map((t) => h('li', {}, h('span', {}, t.text), h('button', { class: 'ed-btn', onclick: t.go }, t.label + ' →'))))
@@ -866,6 +943,8 @@ export function startEditor(opts) {
   // Grundriss (Schritt 1: ganzes Museum, Schritt 3: ein Raum groß)
   // ======================================================================
   let view = null;
+  let fitted = false;
+  let hintSeen = false;      // Handy: Hinweis im Plan verschwindet, sobald man einen Raum angefasst hat        // Ansicht zeigt noch genau den eingepassten Ausschnitt (nicht gezoomt/verschoben)
   let planRef = null;
   let drag = null;
 
@@ -874,10 +953,11 @@ export function startEditor(opts) {
     const zoom = h('div', { class: 'ed-zoom', role: 'group', 'aria-label': 'Ansicht' },
       h('button', { 'aria-label': 'Weiter weg', title: 'Weiter weg', onclick: () => zoomBy(1.35) }, '−'),
       h('button', { 'aria-label': 'Näher heran', title: 'Näher heran', onclick: () => zoomBy(1 / 1.35) }, '+'),
-      h('button', { class: 'ed-zoom-fit', onclick: () => { fit(); draw(); } }, mode === 'rooms' ? 'Alles zeigen' : 'Ganzer Raum'));
-    const hint = mode === 'rooms' && h('div', { class: 'ed-planhint' }, data.rooms.length
-      ? 'Raum anklicken = auswählen · Raum ziehen = verschieben · Mausrad = zoomen'
-      : 'Fangen Sie links mit einer Eingangshalle an.');
+      // Auf dem Handy steht hier nur das Symbol (Text per CSS ausgeblendet, bleibt als Name für Screenreader)
+      h('button', { class: 'ed-zoom-fit', title: mode === 'rooms' ? 'Alles zeigen' : 'Ganzer Raum', onclick: () => { fit(); draw(); } }, h('span', { class: 'ed-zoom-icon' }, icon('fit', 18)), h('span', { class: 'ed-zoom-label' }, mode === 'rooms' ? 'Alles zeigen' : 'Ganzer Raum')));
+    const hint = mode === 'rooms' && !(isStacked() && hintSeen) && h('div', { class: 'ed-planhint' }, data.rooms.length
+      ? tm('Raum anklicken = auswählen · Raum ziehen = verschieben · Mausrad = zoomen', 'Antippen = auswählen · Ziehen = verschieben · Zwei Finger = zoomen')
+      : `Fangen Sie ${isStacked() ? 'unten' : 'links'} mit einer Eingangshalle an.`);
     const el = h('section', { class: 'ed-planwrap' + (mode === 'hang' ? ' hang' : '') }, svg, zoom, hint);
 
     function fit() {
@@ -887,20 +967,32 @@ export function startEditor(opts) {
       const x0 = Math.min(...rs.map((r) => r.x0)) - m, x1 = Math.max(...rs.map((r) => r.x1)) + m;
       const z0 = Math.min(...rs.map((r) => r.z0)) - m, z1 = Math.max(...rs.map((r) => r.z1)) + m;
       view = { x: x0, y: z0, w: x1 - x0, h: z1 - z0 };
+      fitted = true;
       // Beim Aufhängen liegt der kleine Grundriss über dem Plan: den Raum daneben zeigen
       const rect = svg.getBoundingClientRect();
       const mini = mode === 'hang' && el.parentElement?.querySelector('.ed-minimap');
-      if (mini && rect.width && rect.height) {
+      let padL = 0, padB = 0, padT = 0;
+      if (mini && mini.offsetWidth && rect.width && rect.height) {
         // breit: Grundriss oben links, Raum rechts daneben; schmal: Grundriss unten, Raum darüber
         const below = mini.offsetTop > rect.height / 3;
-        const padL = below ? 0 : mini.offsetWidth + 24, padB = below ? mini.offsetHeight + 24 : 0;
-        const W = rect.width - padL, H = rect.height - padB;
-        if (W > 200 && H > 160) {
+        padL = below ? 0 : mini.offsetWidth + 24; padB = below ? mini.offsetHeight + 24 : 0;
+      }
+      // Schmaler Plan (Handy, Tablet hochkant): Zoom-Knöpfe und Hinweis nicht über die Räume legen
+      let padR = 0;
+      if (rect.width && rect.width < 700) {
+        // Knöpfe untereinander (Handy): rechts Platz lassen, sonst oben
+        if (zoom.offsetHeight > zoom.offsetWidth) padR = rect.width - zoom.offsetLeft;
+        else padT = zoom.offsetTop + zoom.offsetHeight;
+        if (hint && hint.offsetWidth) padB = Math.max(padB, rect.height - hint.offsetTop);
+      }
+      if ((padL || padB || padT || padR) && rect.width && rect.height) {
+        const W = rect.width - padL - padR, H = rect.height - padB - padT;
+        if (W > 200 && H > 120) {
           let w = view.w, hh = view.h;
           if (w / hh > W / H) hh = w / (W / H); else w = hh * (W / H);
           const cx = view.x + view.w / 2, cy = view.y + view.h / 2;
-          const ex = w * padL / W, ey = hh * padB / H;
-          view = { x: cx - w / 2 - ex, y: cy - hh / 2, w: w + ex, h: hh + ey };
+          const ex = w * padL / W, er = w * padR / W, eb = hh * padB / H, et = hh * padT / H;
+          view = { x: cx - w / 2 - ex, y: cy - hh / 2 - et, w: w + ex + er, h: hh + eb + et };
         }
       }
     }
@@ -916,13 +1008,14 @@ export function startEditor(opts) {
     function zoomBy(k, cx = view.x + view.w / 2, cy = view.y + view.h / 2) {
       const w = Math.min(400, Math.max(5, view.w * k));
       const kk = w / view.w;
+      fitted = false;
       view = { x: cx - (cx - view.x) * kk, y: cy - (cy - view.y) * kk, w, h: view.h * kk };
       draw();
     }
     function reveal(r) {
       if (!r || !view) return;
       const inView = r.x0 > view.x && r.x1 < view.x + view.w && r.z0 > view.y && r.z1 < view.y + view.h;
-      if (!inView) needFit = true;
+      if (!inView || fitted) needFit = true;
     }
     function toWorld(e) {
       const p = svg.createSVGPoint();
@@ -1002,34 +1095,79 @@ export function startEditor(opts) {
       return g;
     }
 
-    // ---------- Maus ----------
+    // ---------- Maus und Finger (Pointer Events) ----------
+    // Ein Finger/Maus: Raum ziehen oder Plan verschieben, kurz tippen = auswählen.
+    // Zwei Finger: Plan zoomen und verschieben (wie bei Karten auf dem Handy).
+    const pts = new Map();     // aktive Zeiger: pointerId -> { x, y }
+    let pinch = null;
+    const svgRect = () => svg.getBoundingClientRect();
+    function startPinch() {
+      const [a, b] = [...pts.values()];
+      const r = svgRect();
+      pinch = { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, dist: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)), view: { ...view }, r };
+    }
+    function movePinch() {
+      const [a, b] = [...pts.values()];
+      const { r, view: v0 } = pinch;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const dist = Math.max(10, Math.hypot(a.x - b.x, a.y - b.y));
+      const w = Math.min(400, Math.max(5, v0.w * pinch.dist / dist));
+      const k = w / v0.w;
+      // Der Weltpunkt unter der Fingermitte bleibt unter der Fingermitte
+      const wx = v0.x + (pinch.mx - r.left) / r.width * v0.w, wy = v0.y + (pinch.my - r.top) / r.height * v0.h;
+      fitted = false;
+      view = { x: wx - (mx - r.left) / r.width * w, y: wy - (my - r.top) / r.height * v0.h * k, w, h: v0.h * k };
+      svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+    }
+    /** Raum, der gerade gezogen wird, an seinen Ausgangsplatz zurückstellen (z. B. wenn ein zweiter Finger dazukommt). */
+    function cancelRoomDrag() {
+      if (drag?.kind !== 'room' || !drag.moved) return;
+      const r = roomOf(drag.id);
+      if (r) { r.x = drag.ox; r.z = drag.oz; layout = planLayout(data.rooms); draw(); }
+    }
+
     svg.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      try { svg.setPointerCapture(e.pointerId); } catch { /* egal */ }
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size >= 2) {
+        // Zweiter Finger: jetzt wird gezoomt, nicht gezogen
+        cancelRoomDrag();
+        drag = null;
+        svg.classList.remove('panning', 'moving');
+        if (pts.size === 2) startPinch();
+        return;
+      }
       const slotNode = e.target.closest('[data-slot]');
       const roomNode = e.target.closest('[data-room]');
-      if (slotNode) { drag = { kind: 'slot', key: slotNode.dataset.slot, sx: e.clientX, sy: e.clientY }; return; }
-      svg.setPointerCapture(e.pointerId);
+      const touch = e.pointerType !== 'mouse';
       if (roomNode && mode === 'rooms') {
         const r = roomOf(roomNode.dataset.room);
-        drag = { kind: 'room', id: r.id, start: toWorld(e), ox: r.x, oz: r.z, sx: e.clientX, sy: e.clientY, moved: false, before: snapshot() };
+        drag = { kind: 'room', id: r.id, start: toWorld(e), ox: r.x, oz: r.z, sx: e.clientX, sy: e.clientY, moved: false, before: snapshot(), slop: touch ? 8 : 4 };
       } else {
-        drag = { kind: 'pan', start: { x: e.clientX, y: e.clientY }, view: { ...view }, moved: false, room: roomNode?.dataset.room };
+        // Auch auf einem Platz darf man den Plan verschieben; ohne Bewegung zählt es als Antippen des Platzes
+        drag = { kind: 'pan', start: { x: e.clientX, y: e.clientY }, view: { ...view }, moved: false, room: roomNode?.dataset.room, slot: slotNode?.dataset.slot, touch, slop: touch ? 8 : 4 };
       }
     });
     let raf = false;
     svg.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch) { if (pts.size >= 2) movePinch(); return; }
       if (!drag) return;
       if (drag.kind === 'pan') {
-        const k = view.w / svg.getBoundingClientRect().width;
+        const k = view.w / svgRect().width;
         const dx = e.clientX - drag.start.x, dy = e.clientY - drag.start.y;
-        if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+        if (Math.abs(dx) + Math.abs(dy) > drag.slop) drag.moved = true;
+        if (!drag.moved) return;
+        fitted = false;
         view = { ...view, x: drag.view.x - dx * k, y: drag.view.y - dy * k };
         svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
-        if (drag.moved) svg.classList.add('panning');
+        svg.classList.add('panning');
         return;
       }
       if (drag.kind !== 'room') return;
-      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < drag.slop) return;
       drag.moved = true;
       svg.classList.add('moving');
       const p = toWorld(e);
@@ -1039,20 +1177,47 @@ export function startEditor(opts) {
       selRoom = drag.id;
       if (!raf) { raf = true; requestAnimationFrame(() => { raf = false; layout = planLayout(data.rooms); draw(); }); }
     });
+    /** Nächster Platz im gezeigten Raum, wenn der Finger knapp daneben tippt (Plätze sind auf dem Handy klein). */
+    function nearSlot(e, maxPx) {
+      const r = svgRect();
+      let best = null, bd = maxPx;
+      for (const s of layout.slots.filter((q) => q.room === hangRoom)) {
+        const off = 0.22 + 0.95 / 2;
+        const sx = r.left + (s.x + s.nx * off - view.x) / view.w * r.width;
+        const sy = r.top + (s.z + s.nz * off - view.y) / view.h * r.height;
+        const d = Math.hypot(sx - e.clientX, sy - e.clientY);
+        if (d < bd) { bd = d; best = s.key; }
+      }
+      return best;
+    }
     function end(e) {
+      const wasPinch = !!pinch;
+      pts.delete(e.pointerId);
+      if (pinch) {
+        if (pts.size < 2) {
+          pinch = null;
+          // Mit dem übrigen Finger einfach weiter verschieben (zählt nicht als Antippen)
+          const [rest] = [...pts.values()];
+          drag = rest ? { kind: 'pan', start: { ...rest }, view: { ...view }, moved: true, slop: 8 } : null;
+        } else startPinch();
+        return;
+      }
       const d = drag;
       drag = null;
       svg.classList.remove('panning', 'moving');
-      if (!d) return;
+      if (!d || wasPinch) return;
       const click = e.type === 'pointerup';
-      if (d.kind === 'slot') { if (click && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) slotClick(d.key); return; }
       if (d.kind === 'pan') {
         if (d.moved || !click) return;
+        if (d.slot) { slotClick(d.slot); return; }
         if (mode === 'hang' && d.room && d.room !== hangRoom) { hangRoom = d.room; pickSlot = null; needFit = true; render(); return; }
+        if (mode === 'hang' && d.touch) { const k = nearSlot(e, 30); if (k) { slotClick(k); return; } }
         if (mode === 'rooms' && selRoom) { selRoom = null; confirmRemove = false; render(); }
         return;
       }
       // Raum
+      if (!click) { cancelRoomDrag(); return; }
+      hintSeen = true;
       if (!d.moved) { selRoom = d.id; confirmRemove = false; render(); return; }
       layout = planLayout(data.rooms);
       const r = roomOf(d.id);
@@ -1070,6 +1235,24 @@ export function startEditor(opts) {
     }
     svg.addEventListener('pointerup', end);
     svg.addEventListener('pointercancel', end);
+    // Safari: eigene Gesten (Seitenzoom) auf dem Plan unterdrücken
+    for (const t of ['gesturestart', 'gesturechange']) svg.addEventListener(t, (e) => e.preventDefault());
+    // Größe des Plans ändert sich (Drehen, Blatt groß/klein, Tastatur): Ansicht anpassen, ohne alles neu aufzubauen
+    if (typeof ResizeObserver === 'function') {
+      let last = '';
+      const ro = new ResizeObserver(() => {
+        if (!svg.isConnected) { ro.disconnect(); return; }
+        const r = svgRect();
+        const key = `${Math.round(r.width)}x${Math.round(r.height)}`;
+        if (key === last || !r.width || !r.height) return;
+        const first = !last;
+        last = key;
+        if (first || drag || pinch) return;
+        if (fitted) needFit = true;
+        draw();
+      });
+      ro.observe(svg);
+    }
     svg.addEventListener('wheel', (e) => {
       e.preventDefault();
       const p = toWorld(e);
@@ -1115,7 +1298,18 @@ export function startEditor(opts) {
     if (e.key === 'Escape') { pickArt = null; pickSlot = null; editArt = null; showCats = false; render(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
   });
-  addEventListener('resize', () => { if (step === 1 || step === 3) render(); });
+  // Beim Drehen oder Ändern der Fenstergröße passt sich der Plan selbst an (ResizeObserver im Plan).
+  // Neu aufbauen nur, wenn sich die Anordnung ändert (Texte „links/unten“), und nie während man tippt:
+  // Auf dem Handy löst schon die Bildschirmtastatur ein „resize“ aus.
+  let layoutKey = `${isStacked()}|${isShort()}|${isTouch()}`;
+  addEventListener('resize', () => {
+    const k = `${isStacked()}|${isShort()}|${isTouch()}`;
+    if (k === layoutKey || tour) return;
+    if (document.activeElement?.closest?.('input, textarea, select')) return;
+    layoutKey = k;
+    needFit = true;
+    render();
+  });
 
   // ---------- Begrüßung ----------
   let welcomeOpen = false;
