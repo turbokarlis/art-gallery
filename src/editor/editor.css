@@ -597,3 +597,132 @@ body.editor .ed-badge[role="button"] { cursor: pointer; }
 @media (max-width: 1000px) and (min-width: 721px) {
   .ed-drawer-body { padding-left: max(20px, calc((100% - 640px) / 2)); padding-right: max(20px, calc((100% - 640px) / 2)); }
 }
+
+/* ======================================================================
+   Mehrere Museen und Raum-Vorlagen
+   ====================================================================== */
+.ed-warn[hidden] { display: none; }
+/* Name des Museums oben links: Name mit Pfeil, darunter der Status (wie ein Dokumenttitel) */
+.ed-museum {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; min-width: 0; max-width: 260px;
+  height: 40px; padding: 0 8px; margin-left: -8px; border: 0; border-radius: var(--ed-r); background: transparent; cursor: pointer; text-align: left;
+}
+.ed-museum:hover { background: var(--ed-fill); }
+.ed-museum-name { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; font-family: var(--ed-font-display); font-size: 15px; font-weight: 600; line-height: 1.2; }
+.ed-museum-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ed-museum-name .ed-icon { color: var(--ed-label-2); }
+.ed-museum-status { font-size: 11px; line-height: 1.2; }
+.ed-pill.draft::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ed-label-3); }
+
+/* Dialoge: Kopf, scrollbarer Inhalt, Fuß mit Knöpfen */
+.ed-dlg { padding: 0; gap: 0; overflow: hidden; max-width: 560px; }
+.ed-dlg > form { display: contents; }
+.ed-dlg:focus { outline: none; }
+.ed-dlg-head { display: flex; align-items: flex-start; gap: 8px; padding: 20px 20px 14px; flex: none; border-bottom: 1px solid transparent; transition: border-color 0.15s; }
+.ed-dlg.scrolled .ed-dlg-head { border-bottom-color: var(--ed-sep); }
+.ed-dlg-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ed-dlg-head h2 { margin: 0; font-family: var(--ed-font-display); font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+.ed-dlg-head .ed-eyebrow { font-size: 12px; font-weight: 600; color: var(--ed-accent); }
+.ed-dlg-back { margin: -2px 0 0 -8px; }
+.ed-dlg-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 20px 20px; display: flex; flex-direction: column; gap: 14px; }
+.ed-dlg-body > * { flex-shrink: 0; }
+.ed-dlg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--ed-sep); background: var(--ed-bg); flex: none; }
+.ed-dlg-h { margin: 6px 0 -6px; font-size: 13px; font-weight: 600; color: var(--ed-label); }
+.ed-dlg-new { max-width: 620px; }
+.ed-push { margin-left: auto; }
+.ed-accent { color: var(--ed-accent) !important; font-weight: 600; }
+.ed-nowrap { flex-wrap: nowrap; }
+
+/* Erklärung Veröffentlicht / Entwurf */
+.ed-legend { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; padding: 10px 12px; border-radius: var(--ed-r); background: var(--ed-fill); font-size: 13px; color: var(--ed-label-2); }
+.ed-legend p { display: contents; }
+.ed-legend .ed-pill { font-size: 12px; font-weight: 600; color: var(--ed-label); align-self: baseline; }
+
+/* Liste der Museen */
+.ed-museums { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; background: var(--ed-group); border-radius: var(--ed-r-card); box-shadow: 0 0 0 0.5px var(--ed-sep); overflow: hidden; }
+.ed-mus { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; }
+.ed-mus + .ed-mus { border-top: 0.5px solid var(--ed-sep); }
+.ed-mus.cur { background: color-mix(in srgb, var(--ed-accent) 5%, var(--ed-group)); }
+.ed-mus-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ed-mus-thumb { flex: none; width: 52px; height: 52px; border-radius: var(--ed-r); background: var(--ed-fill); padding: 4px; box-sizing: border-box; }
+.ed-mus-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ed-mus-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ed-mus-title { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ed-mus-cur { flex: none; font-size: 11px; font-weight: 600; color: var(--ed-accent); background: var(--ed-accent-tint); padding: 2px 7px; border-radius: 6px; }
+.ed-mus-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: 12px; color: var(--ed-label-2); }
+.ed-mus-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-left: 64px; }
+.ed-mus-actions .ed-btn[disabled] { pointer-events: none; }
+.ed-mus-here { display: inline-flex; align-items: center; gap: 4px; min-width: 64px; height: var(--ed-ctl); padding: 0 6px; font-weight: 500; color: var(--ed-accent); }
+.ed-mus .ed-confirm { margin-left: 64px; }
+.ed-rename { flex: 1; min-width: 0; }
+.ed-rename .ed-input { flex: 1 1 160px; }
+
+/* Schalter Veröffentlicht (wie in den Systemeinstellungen) */
+.ed-switch { position: relative; flex: none; width: 42px; height: 26px; padding: 0; border: 0; border-radius: 13px; background: var(--ed-fill-2); cursor: pointer; transition: background 0.18s; }
+.ed-switch[aria-checked="true"] { background: var(--ed-green); }
+.ed-switch-knob { position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transition: transform 0.18s; }
+.ed-switch[aria-checked="true"] .ed-switch-knob { transform: translateX(16px); }
+
+/* Vorlagen als kleine Karten mit Grundriss */
+.ed-tpls { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.ed-tpl { position: relative; display: flex; flex-direction: column; border-radius: var(--ed-r-card); background: var(--ed-group); box-shadow: 0 0 0 1px var(--ed-sep); cursor: pointer; overflow: hidden; transition: box-shadow 0.12s; }
+.ed-tpl:hover { box-shadow: 0 0 0 1px var(--ed-sep-strong); }
+.ed-tpl.on { box-shadow: 0 0 0 2px var(--ed-accent); }
+.ed-tpl:focus-within { outline: 3px solid color-mix(in srgb, var(--ed-accent) 45%, transparent); outline-offset: 1px; }
+.ed-tpl-radio { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.ed-tpl-plan { display: block; height: 72px; padding: 8px; background: var(--ed-fill); }
+.ed-tpl-plan .ed-planthumb { width: 100%; height: 100%; display: block; }
+.ed-tpl-text { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px 10px; min-width: 0; }
+.ed-tpl-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-tpl-meta { font-size: 11.5px; color: var(--ed-label-2); }
+.ed-tpl.on .ed-tpl-name { color: var(--ed-accent); }
+.ed-planthumb { display: block; }
+.ed-planthumb :is(rect, polygon) { fill: color-mix(in srgb, var(--wall) 32%, var(--ed-group)); stroke: var(--wall); stroke-width: 0.7; }
+.ed-tpl-confirm .ed-row .ed-btn { flex: none; }
+
+/* Schritt 1: Knopf für Vorlagen unter den Raumvorlagen (auf dem Handy ganz unten im Blatt) */
+.ed-tplrow { display: flex; align-items: center; gap: 10px; order: 9; }
+.ed-tplrow .ed-btn { flex: none; }
+
+@media (pointer: coarse) {
+  .ed-museum { height: 44px; }
+  .ed-switch { width: 51px; height: 31px; border-radius: 16px; }
+  .ed-switch-knob { width: 27px; height: 27px; }
+  .ed-switch[aria-checked="true"] .ed-switch-knob { transform: translateX(20px); }
+}
+@media (max-width: 1000px) {
+  .ed-museum { max-width: 220px; }
+}
+/* Handy: Dialog als Blatt von unten, Namen oben knapper */
+@media (max-width: 720px) and (orientation: portrait) {
+  .ed-modal-sheet { align-items: end; padding: 0; }
+  .ed-modal-sheet .ed-dlg { max-width: none; border-radius: 14px 14px 0 0; max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px)); }
+  .ed-dlg-head { padding: 16px max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px)); }
+  .ed-dlg-body { padding: 0 16px 16px; }
+  .ed-dlg-foot { padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .ed-dlg-foot .ed-btn { flex: 1; }
+  .ed-mus-actions { padding-left: 0; }
+  .ed-mus-actions .ed-btn { flex: 1; }
+  .ed-mus .ed-confirm { margin-left: 0; }
+  .ed-mus-thumb { width: 44px; height: 44px; }
+  .ed-tpls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ed-tplrow { flex-direction: column; align-items: stretch; text-align: center; }
+  .ed-tpl-confirm .ed-row .ed-btn { flex: 1 1 auto; }
+}
+@media (max-width: 560px) {
+  .ed-museum { max-width: 160px; }
+  .ed-mus-cur { display: none; }   /* „Geöffnet“ bei den Knöpfen sagt es schon */
+  .ed-top .ed-brand { gap: 6px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .ed-museum { max-width: 170px; }   /* damit die Schritte in eine Zeile passen */
+  .ed-modal-sheet { padding: 8px; }
+  .ed-dlg { max-height: calc(100dvh - 16px); }
+  .ed-dlg-head { padding: 14px 20px 10px; }
+  .ed-dlg-head h2 { font-size: 19px; }
+  .ed-tpl-plan { height: 56px; }
+  .ed-tplrow .ed-small { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ed-switch, .ed-switch-knob, .ed-tpl { transition: none; }
+}
