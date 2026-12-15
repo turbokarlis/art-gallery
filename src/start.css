@@ -23,7 +23,14 @@
   display: grid; grid-template-rows: 1fr auto; color: #f4ece0;
   font-family: var(--f-body);
   transition: opacity 0.7s ease;
+  /* Notfalls (sehr kleine Höhe) scrollt die Startseite, damit die Fußzeile immer erreichbar bleibt */
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
 }
+/* Kein Doppeltipp-Zoom, kein grauer Tipp-Blitz und kein Markieren bei langem Drücken auf Knöpfen */
+.start button, .sheet button, .sheet label, .sheet input {
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.start button, .sheet button, .seg, .switch { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .start.leaving { opacity: 0; pointer-events: none; }
 .start-shade {
   position: absolute; inset: 0; pointer-events: none;
@@ -34,7 +41,8 @@
 .start-center {
   position: relative; align-self: center; justify-self: center;
   display: flex; flex-direction: column; align-items: center; text-align: center;
-  padding: 24px 16px; max-width: 720px;
+  padding: 24px max(16px, env(safe-area-inset-right, 0px)) 24px max(16px, env(safe-area-inset-left, 0px));
+  max-width: 720px; min-width: 0;
 }
 .start-eyebrow {
   margin: 0 0 10px; font-size: 13px; font-weight: 600; letter-spacing: 0.32em; text-transform: uppercase;
@@ -73,7 +81,7 @@
   padding: 0 calc(20px + env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
 }
 .start-link {
-  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 8px;
+  display: inline-flex; align-items: center; gap: 8px; height: 44px; min-width: 0; padding: 0 12px; border-radius: 8px;
   background: transparent; border: 0; color: rgba(244, 236, 224, 0.78); font: inherit; font-size: 14.5px; cursor: pointer;
 }
 .start-link:hover { color: #fff; background: rgba(244, 236, 224, 0.1); }
@@ -95,13 +103,15 @@
     color-scheme: dark;
   }
 }
+/* Hintergrund festhalten, solange ein Dialog offen ist */
+html:has(dialog.sheet[open]), html:has(dialog.sheet[open]) body, body:has(dialog.sheet[open]) .start { overflow: hidden; }
 .sheet::backdrop { background: rgba(12, 8, 9, 0.55); backdrop-filter: blur(3px); }
 .sheet-card { display: flex; flex-direction: column; max-height: calc(100vh - 52px); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 14px 12px 26px; }
 .sheet-head h2 { margin: 0; font-family: "Cormorant Garamond", Georgia, serif; font-weight: 600; font-size: 30px; line-height: 1.1; }
-.sheet-x { width: 40px; height: 40px; display: grid; place-items: center; border: 0; border-radius: 999px; background: transparent; color: var(--s-muted); cursor: pointer; }
+.sheet-x { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 999px; background: transparent; color: var(--s-muted); cursor: pointer; }
 .sheet-x:hover { background: var(--s-bg-2); color: var(--s-ink); }
-.sheet-body { overflow: auto; padding: 4px 26px 8px; font-size: 15.5px; line-height: 1.55; }
+.sheet-body { overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; min-height: 0; padding: 4px 26px 8px; font-size: 15.5px; line-height: 1.55; }
 .sheet-body p { margin: 0 0 12px; }
 .sheet-body .lead { font-size: 16.5px; }
 .sheet-body h3 { margin: 20px 0 8px; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--s-muted); font-weight: 600; }
@@ -109,6 +119,7 @@
 .keys th, .keys td { text-align: left; padding: 8px 10px 8px 0; border-top: 1px solid var(--s-line); vertical-align: top; }
 .keys thead th { border-top: 0; font-size: 12.5px; color: var(--s-muted); font-weight: 600; }
 .keys tbody th { font-weight: 600; white-space: nowrap; }
+.keys td::before { content: none; }
 kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid var(--s-line); border-bottom-width: 2px; border-radius: 4px; background: var(--s-bg-2); font: 600 12.5px/1.6 var(--f-body); text-align: center; }
 .sheet-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 26px 22px; border-top: 1px solid var(--s-line); margin-top: 8px; }
 .sheet-primary, .sheet-ghost { height: 44px; padding: 0 22px; border-radius: 999px; font: inherit; font-weight: 600; cursor: pointer; }
@@ -144,14 +155,88 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
 .switch input:checked { background: var(--s-accent); }
 .switch input:checked::after { transform: translateX(18px); }
 
+/* ---------- Handy hochkant / schmale Fenster ---------- */
 @media (max-width: 560px) {
+  .start-title { font-size: min(56px, 15.5vw); }
+  .start-sub { font-size: clamp(18px, 5.4vw, 22px); text-wrap: balance; }
   .start-actions { flex-direction: column; align-items: stretch; width: 100%; max-width: 320px; }
-  .start-foot { padding-left: 8px; padding-right: 8px; }
+  .start-enter { min-width: 0; }
+  .start-foot { padding-left: max(6px, env(safe-area-inset-left, 0px)); padding-right: max(6px, env(safe-area-inset-right, 0px)); gap: 4px; }
   .start-link { font-size: 13.5px; padding: 0 8px; }
   .keys thead { display: none; }
   .keys tr { display: grid; grid-template-columns: 1fr; padding: 8px 0; border-top: 1px solid var(--s-line); }
   .keys th, .keys td { border: 0; padding: 1px 0; }
+  /* gestapelt: vor jede Zelle schreiben, wofür sie gilt */
+  .keys td::before { content: attr(data-label) ": "; color: var(--s-muted); font-size: 13px; }
+}
+@media (max-width: 560px) and (pointer: coarse) {
+  /* am Handy zuerst die Fingerbedienung zeigen */
+  .keys td:last-child { order: 1; }
+  .keys td:nth-child(2) { order: 2; }
   .sheet-head, .sheet-body, .sheet-foot { padding-left: 18px; padding-right: 18px; }
+}
+@media (max-width: 360px) {
+  .start-link svg { display: none; }
+  .start-link { padding: 0 6px; font-size: 13px; }
+}
+
+/* ---------- Handy quer: wenig Höhe ---------- */
+@media (max-height: 520px) and (min-width: 561px) {
+  .start-center { padding-top: max(10px, env(safe-area-inset-top, 0px)); padding-bottom: 6px; }
+  .start-eyebrow { margin-bottom: 4px; font-size: 11.5px; }
+  .start-title { font-size: clamp(40px, 15vh, 76px); font-size: clamp(40px, 15dvh, 76px); }
+  .start-rule { margin: 10px 0 8px; }
+  .start-sub { font-size: clamp(17px, 5vh, 22px); }
+  .start-actions { margin-top: 16px; flex-wrap: nowrap; }
+  .start-enter, .start-ghost { height: 48px; font-size: 16px; padding: 0 22px; }
+  .start-enter { min-width: 210px; }
+  .start-meta { margin-top: 8px; font-size: 13px; }
+  .start-foot { padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-height: 360px) and (min-width: 561px) {
+  .start-rule { display: none; }
+  .start-sub { margin-top: 8px; }
+  .start-actions { margin-top: 14px; }
+}
+
+/* ---------- Dialoge auf Handys: unten angedockte Blätter ---------- */
+@media (max-width: 560px), (max-height: 520px) {
+  .sheet {
+    --sheet-max: calc(100vh - max(12px, env(safe-area-inset-top, 0px)));
+    margin: auto auto 0; width: min(640px, 100%); max-width: 100%;
+    max-height: var(--sheet-max); border-radius: 16px 16px 0 0;
+    box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.4);
+  }
+  @supports (height: 100dvh) {
+    .sheet { --sheet-max: calc(100dvh - max(12px, env(safe-area-inset-top, 0px))); }
+  }
+  .sheet-card { max-height: var(--sheet-max); }
+  .sheet-head, .sheet-body, .sheet-foot {
+    padding-left: max(18px, env(safe-area-inset-left, 0px)); padding-right: max(18px, env(safe-area-inset-right, 0px));
+  }
+  .sheet-head { padding-top: 12px; padding-bottom: 8px; padding-right: max(8px, env(safe-area-inset-right, 0px)); }
+  .sheet-head h2 { font-size: 26px; }
+  .sheet-foot { margin-top: 0; padding-top: 10px; padding-bottom: max(12px, env(safe-area-inset-bottom, 0px)); }
+  .sheet-primary, .sheet-ghost { height: 46px; }
+  .sheet-primary { flex: 1 1 auto; max-width: 260px; margin-left: auto; }
+}
+@media (max-height: 520px) {
+  /* quer: Kopf und Fuß knapp, damit für den Inhalt Platz bleibt */
+  .sheet-head { padding-top: 6px; padding-bottom: 2px; }
+  .sheet-head h2 { font-size: 23px; }
+  .sheet-body .lead { font-size: 15.5px; }
+  .sheet-foot { padding-top: 6px; padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)); }
+  .sheet-primary, .sheet-ghost { height: 44px; }
+}
+
+/* ---------- Fingerbedienung: große Tippflächen ---------- */
+@media (pointer: coarse) {
+  .seg span { min-height: 44px; display: grid; place-items: center; padding: 0 4px; }
+  .range input { height: 44px; margin: 0; }
+  .switch { min-height: 44px; }
+  .switch input { width: 52px; height: 32px; }
+  .switch input::after { width: 26px; height: 26px; }
+  .switch input:checked::after { transform: translateX(20px); }
 }
 @media (prefers-reduced-motion: reduce) {
   #stage, .start, .start-enter, .switch input, .switch input::after { transition: none; }

@@ -12,11 +12,19 @@ const KEY = 'gallerie:einstellungen:v1';
  */
 
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
+// Schwaches Gerät: wenig Arbeitsspeicher (nur Chrome/Android meldet das) oder sehr kleiner Bildschirm
+const isWeak = () => (navigator.deviceMemory || 8) <= 4 || Math.min(screen.width, screen.height) < 360;
+
+/** Voreinstellung der Bildqualität: Computer hoch, Handy/Tablet mittel, schwache Handys schnell */
+function defaultQuality() {
+  if (!isTouch()) return 'hoch';
+  return isWeak() ? 'schnell' : 'mittel';
+}
 
 /** @returns {Settings} */
 export function defaultSettings() {
   return {
-    quality: isTouch() ? 'mittel' : 'hoch',
+    quality: defaultQuality(),
     sensitivity: 1,
     smooth: !matchMedia('(prefers-reduced-motion: reduce)').matches,
     hints: true,

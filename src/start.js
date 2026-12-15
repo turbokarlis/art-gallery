@@ -13,6 +13,9 @@ const ICON = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   arrow: '<path d="M5 12h13M13 6l6 6-6 6"/>',
 };
+// Gerät mit Finger statt Maus? Dann kein automatischer Fokus (sonst leuchtet der Fokusrahmen ohne Grund).
+const isTouch = () => matchMedia('(pointer: coarse)').matches;
+
 const svg = (name, size = 18) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
 
@@ -49,11 +52,11 @@ const INFO = `
       <table class="keys">
         <thead><tr><th></th><th>Computer</th><th>Handy und Tablet</th></tr></thead>
         <tbody>
-          <tr><th>Umsehen</th><td>Maus ziehen</td><td>Wischen</td></tr>
-          <tr><th>Gehen</th><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> oder Pfeiltasten, <kbd>Umschalt</kbd> = schneller</td><td>Boden antippen</td></tr>
-          <tr><th>Hingehen</th><td>Boden anklicken</td><td>Boden antippen</td></tr>
-          <tr><th>Werk groß ansehen</th><td>Bild anklicken, <kbd>Esc</kbd> = zurück</td><td>Bild antippen</td></tr>
-          <tr><th>Mehr erfahren</th><td>Schild neben dem Bild anklicken</td><td>Schild antippen</td></tr>
+          <tr><th>Umsehen</th><td data-label="Computer">Maus ziehen</td><td data-label="Handy">Mit dem Finger wischen (außerhalb des Joysticks)</td></tr>
+          <tr><th>Gehen</th><td data-label="Computer"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> oder Pfeiltasten, <kbd>Umschalt</kbd> = schneller</td><td data-label="Handy">Joystick unten links</td></tr>
+          <tr><th>Hingehen</th><td data-label="Computer">Boden anklicken</td><td data-label="Handy">Boden antippen</td></tr>
+          <tr><th>Werk groß ansehen</th><td data-label="Computer">Bild anklicken, <kbd>Esc</kbd> = zurück</td><td data-label="Handy">Bild antippen</td></tr>
+          <tr><th>Mehr erfahren</th><td data-label="Computer">Schild neben dem Bild anklicken</td><td data-label="Handy">Schild antippen</td></tr>
         </tbody>
       </table>
       <h3>Rechte an den Werken</h3>
@@ -168,9 +171,9 @@ export function createStartScreen(host, opts) {
       $('enterLabel').textContent = 'Museum betreten';
       const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
       $('meta').textContent = `${n(rooms, 'Raum', 'Räume')} · ${n(works, 'Werk', 'Werke')}`;
-      if (!root.hidden && !document.querySelector('dialog[open]')) $('enter').focus({ preventScroll: true });
+      if (!isTouch() && !root.hidden && !document.querySelector('dialog[open]')) $('enter').focus({ preventScroll: true });
     },
-    show() { root.hidden = false; root.classList.remove('leaving'); requestAnimationFrame(() => $('enter').focus({ preventScroll: true })); },
+    show() { root.hidden = false; root.classList.remove('leaving'); if (!isTouch()) requestAnimationFrame(() => $('enter').focus({ preventScroll: true })); },
     hide() {
       root.classList.add('leaving');
       setTimeout(() => { if (root.classList.contains('leaving')) root.hidden = true; }, 700);

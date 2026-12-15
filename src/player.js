@@ -1,4 +1,4 @@
-// Gehen durch das Museum: Tastatur, Maus ziehen, Boden anklicken. Kein Springen.
+// Gehen durch das Museum: Tastatur, Joystick (Touch), Maus ziehen, Boden anklicken. Kein Springen.
 import { RADIUS } from './museum.js';
 
 export const EYE = 1.62;
@@ -15,6 +15,7 @@ export class Player {
     this.x = start.x; this.z = start.z; this.y = EYE;
     this.yaw = start.yaw; this.pitch = 0;
     this.keys = {};
+    this.axis = { x: 0, y: 0 };   // Joystick auf dem Handy: x = seitwärts, y = vorwärts, je −1 … 1
     this.path = [];   // weitere Wegpunkte nach walkTo (z. B. durch Türen)
     this.walkTo = null;
     this.fly = null;
@@ -23,6 +24,7 @@ export class Player {
 
   get moving() {
     const k = this.keys;
+    if (this.axis.x || this.axis.y) return true;
     return !!(k.KeyW || k.KeyS || k.KeyA || k.KeyD || k.ArrowUp || k.ArrowDown || k.ArrowLeft || k.ArrowRight || k.KeyQ || k.KeyE);
   }
 
@@ -73,15 +75,17 @@ export class Player {
       for (const key of ['x', 'y', 'z', 'yaw', 'pitch']) this[key] = f.from[key] + (f.to[key] - f.from[key]) * e;
       if (t >= 1) { this.fly = null; f.onDone?.(); }
     } else if (!this.locked) {
-      const fwd = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
-      const str = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
+      // Tasten und Joystick zusammen; mit dem Joystick geht man stufenlos langsam bis normal schnell
+      const a = this.axis;
+      const fwd = Math.max(-1, Math.min(1, (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0) + a.y));
+      const str = Math.max(-1, Math.min(1, (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0) + a.x));
       const turn = (k.ArrowLeft || k.KeyQ ? 1 : 0) - (k.ArrowRight || k.KeyE ? 1 : 0);
       const run = k.ShiftLeft || k.ShiftRight ? 1.8 : 1;
       this.yaw += turn * 1.7 * dt;
       const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
       const px0 = this.x, pz0 = this.z;
       if (fwd || str) {
-        const n = Math.hypot(fwd, str);
+        const n = Math.max(1, Math.hypot(fwd, str));   // schräg nicht schneller, analog darf langsamer sein
         this.x += ((fx * fwd + rx * str) / n) * SPEED * run * dt;
         this.z += ((fz * fwd + rz * str) / n) * SPEED * run * dt;
         this.walkTo = null; this.path = [];
