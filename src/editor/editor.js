@@ -3,11 +3,14 @@
 // Jeder Schritt zeigt nur, was man dafür braucht, und sagt oben in einem Satz, was zu tun ist.
 import '../style.css';
 import './editor.css';
-import { ROOM_TYPES, WALL_COLORS, WALL, DOOR_W, planLayout, octChamfer } from '../rooms.js';
+import { ROOM_TYPES, WALL_COLORS, WALL, DOOR_W, planLayout, octChamfer, spanSlot, spanKeys, segSlots } from '../rooms.js';
 import {
   loadData, saveData, putImage, isHeic, imageSrc, prepareImage, cleanupImages, newId,
   youtubeId, youtubeThumb, defaultData, KIND_LABEL,
+  loadLibrary, saveLibrary, museumData, museumOf, publishedMuseums, addMuseum, removeMuseum,
+  allTemplates, addTemplate, removeTemplate,
 } from '../store.js';
+import { wallSize } from '../wallsize.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const WALL_NAMES = { N: 'Nordwand', O: 'Ostwand', S: 'Südwand', W: 'Westwand', NO: 'Wand Nordost', SO: 'Wand Südost', SW: 'Wand Südwest', NW: 'Wand Nordwest' };
@@ -77,6 +80,8 @@ const ICONS = {
   'chevron-down': 'M6 9l6 6 6-6',
   home: 'M3.5 10.5L12 4l8.5 6.5M6 9v10h4.5v-5h3v5H18V9',
   fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  plus: 'M12 5v14M5 12h14',
+  layout: 'M4 4h16v16H4zM4 11h9M13 4v16',
 };
 function icon(name, size = 18) {
   return sv('svg', { class: 'ed-icon', width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, sv('path', { d: ICONS[name] }));
@@ -129,12 +134,15 @@ export function startEditor(opts) {
   const stage = h('main', { class: 'ed-stage' });
   const toastEl = h('div', { class: 'ed-toast', role: 'status', 'aria-live': 'polite' });
 
+  // Name des Museums, das gerade bearbeitet wird, mit Status; öffnet „Meine Museen“
+  const museumBtn = h('button', { class: 'ed-museum', 'aria-haspopup': 'dialog', onclick: () => showMuseums() });
+
   // Erklärung zum Hinweisschild: mit der Maus als Tooltip, mit dem Finger per Antippen
   const badgeInfo = opts.mode === 'probe'
     ? 'Alles wird nur in diesem Browser gespeichert. Besucher sehen davon noch nichts.'
     : 'Änderungen werden vorerst nur in diesem Browser gespeichert, bis die Online-Speicherung eingerichtet ist.';
   const topEl = h('header', { class: 'ed-top' },
-      h('div', { class: 'ed-brand' }, h('span', { class: 'ed-name' }, 'Museum'),
+      h('div', { class: 'ed-brand' }, museumBtn,
         h('span', { class: 'ed-badge', title: badgeInfo, role: 'button', tabindex: '0', onclick: () => toast(badgeInfo, 5000),
           onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toast(badgeInfo, 5000); } } },
         opts.mode === 'probe' ? 'Probemodus' : 'Noch nicht online')),
@@ -167,12 +175,17 @@ export function startEditor(opts) {
     clearTimeout(saveTimer);
     statusEl.textContent = 'Speichert …';
     statusEl.className = 'ed-status';
-    saveTimer = setTimeout(() => {
-      const ok = saveData(data);
-      statusEl.textContent = ok ? '✓ Gespeichert' : '⚠ Nicht gespeichert';
-      statusEl.className = 'ed-status' + (ok ? '' : ' bad');
-      statusEl.title = ok ? '' : 'Dieser Browser lässt kein Speichern zu (privates Fenster?).';
-    }, 250);
+    saveTimer = setTimeout(saveNow, 250);
+  }
+  /** Speichert sofort (z. B. vor dem Wechsel in ein anderes Museum). */
+  function saveNow() {
+    clearTimeout(saveTimer);
+    showSaved(saveData(data));
+  }
+  function showSaved(ok) {
+    statusEl.textContent = ok ? '✓ Gespeichert' : '⚠ Nicht gespeichert';
+    statusEl.className = 'ed-status' + (ok ? '' : ' bad');
+    statusEl.title = ok ? '' : 'Dieser Browser lässt kein Speichern zu (privates Fenster?).';
   }
   const snapshot = () => JSON.stringify(data);
   function pushUndo(snap = snapshot()) {
@@ -184,7 +197,9 @@ export function startEditor(opts) {
   function undo() {
     const snap = undoStack.pop();
     if (!snap) return;
-    data = JSON.parse(snap);
+    // Name und Veröffentlichung werden in „Meine Museen“ geändert und nicht zurückgenommen
+    const { id, name, published } = data;
+    data = { ...JSON.parse(snap), id, name, published };
     undoBtn.disabled = !undoStack.length;
     if (selRoom && !data.rooms.some((r) => r.id === selRoom)) selRoom = null;
     if (editArt && !data.artworks.some((a) => a.id === editArt)) editArt = null;
@@ -216,6 +231,15 @@ export function startEditor(opts) {
       if (!ids.has(id)) delete data.hangings[k];
       else if (!keys.has(k)) { lost.push(id); delete data.hangings[k]; }
     }
+    // Große Bilder: nur so viele Plätze behalten, wie nebeneinander noch frei sind
+    data.spans ||= {};
+    for (const [k, n] of Object.entries(data.spans)) {
+      if (!data.hangings[k] || !(n > 1)) { delete data.spans?.[k]; continue; }
+      const ks = spanKeys(layout.slots, k, n);
+      let ok = 1;
+      while (ok < ks.length && !data.hangings[ks[ok]]) ok++;
+      if (ok > 1) data.spans[k] = ok; else delete data.spans?.[k];
+    }
     return lost;
   }
 
@@ -236,6 +260,15 @@ export function startEditor(opts) {
     const key = Object.keys(data.hangings).find((k) => data.hangings[k] === artId);
     return key ? slotOf(key) : null;
   };
+  // Große Bilder: Ein Werk kann ab seinem Platz mehrere Plätze nebeneinander belegen (data.spans).
+  const spanOf = (key) => Math.max(1, data.spans?.[key] || 1);
+  /** Platz, an dem das Werk hängt, das diesen Platz belegt (bei großen Bildern auch die Nachbarplätze); sonst null. */
+  function anchorAt(key) {
+    if (data.hangings[key]) return key;
+    for (const k of Object.keys(data.spans || {})) if (data.hangings[k] && spanKeys(layout.slots, k, spanOf(k)).includes(key)) return k;
+    return null;
+  }
+  const taken = (key) => !!anchorAt(key);
   const roomName = (id) => placedRoom(id)?.name || '';
   const slotLabel = (s) => {
     const sameWall = layout.slots.filter((q) => q.room === s.room && q.wall === s.wall);
@@ -258,6 +291,105 @@ export function startEditor(opts) {
     const url = thumbUrl(a);
     return h('span', { class: cls }, url ? h('img', { src: url, alt: '', draggable: 'false' }) : h('span', { class: 'ed-thumb-empty' }, '🖼'), a.kind === 'video' && h('span', { class: 'ed-play' }, '▶'));
   };
+
+  // ---------- Größe an der Wand ----------
+  // Seitenverhältnis (Breite / Höhe): beim Hochladen gespeichert (art.ar), sonst einmal am Vorschaubild gemessen.
+  // Videos: das Vorschaubild von YouTube, so wie es auch im Museum hängt; geht das nicht, 16:9.
+  const aspects = new Map(); // Werk-id -> Zahl oder (solange gemessen wird) Promise
+  function measureAspect(a) {
+    if (a.ar > 0) return Promise.resolve(a.ar);
+    if (!aspects.has(a.id)) {
+      const fallback = a.kind === 'video' ? 16 / 9 : 0;
+      const ref = a.kind === 'video' && a.youtube ? youtubeThumb(a.youtube) : a.thumb || a.image;
+      aspects.set(a.id, imageSrc(ref).then((url) => new Promise((res) => {
+        if (!url) { res(fallback); return; }
+        const img = new Image();
+        img.onload = () => res(img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : fallback);
+        img.onerror = () => res(fallback);
+        img.src = url;
+      })).then((ar) => { aspects.set(a.id, ar); return ar; }));
+    }
+    return Promise.resolve(aspects.get(a.id));
+  }
+  /** Seitenverhältnis, falls schon bekannt (sonst null; die Messung läuft dann an). */
+  function aspectOf(a) {
+    if (a.ar > 0) return a.ar;
+    const v = aspects.get(a.id);
+    if (typeof v === 'number') return v || null;
+    measureAspect(a);
+    return null;
+  }
+  const meters = (x) => x.toFixed(2).replace('.', ',');
+
+  const spanLabel = (k, n) => (k === n ? 'Ganze Wand' : k === 1 ? '1 Platz' : `${k} Plätze`);
+  /**
+   * Fenster aus k Plätzen am selben Wandstück, das den Platz des Werks enthält und sonst nur freie Plätze hat.
+   * Liefert den ersten Platz des Fensters (am nächsten an der jetzigen Mitte) oder null und wer im Weg hängt.
+   */
+  function spanWindow(key, k) {
+    const s = slotOf(key);
+    const all = segSlots(layout.slots, s);
+    const own = new Set(spanKeys(layout.slots, key, spanOf(key)));
+    const mid = s.si + spanOf(key) / 2;
+    let best = null, bd = Infinity, blocker = null;
+    for (let st = 0; st + k <= all.length; st++) {
+      const win = all.slice(st, st + k);
+      if (!win.some((q) => own.has(q.key))) continue;
+      const busy = win.find((q) => !own.has(q.key) && taken(q.key));
+      if (busy) { blocker ||= artOf(data.hangings[anchorAt(busy.key)]); continue; }
+      const d = Math.abs(st + k / 2 - mid);
+      if (d < bd) { bd = d; best = all[st].key; }
+    }
+    return { start: best, blocker };
+  }
+  /** Setzt die Größe eines hängenden Werks auf k Plätze (verschiebt es dafür, wenn nötig, an den Anfang des Fensters). */
+  function setSpan(key, k) {
+    const { start } = spanWindow(key, k);
+    if (!start) return;
+    const id = data.hangings[key];
+    commit(() => {
+      delete data.hangings[key]; delete data.spans?.[key];
+      data.hangings[start] = id;
+      if (k > 1) data.spans[start] = k;
+      pickSlot = start;
+    });
+  }
+
+  /**
+   * „Größe an der Wand“: Ein Werk belegt 1 Platz, mehrere Plätze nebeneinander oder das ganze Wandstück.
+   * Das Bild hängt dann mittig darüber und wird so groß, wie die Plätze zusammen erlauben.
+   */
+  function sizeControl(a, key, cls = '') {
+    const s = slotOf(key);
+    const all = segSlots(layout.slots, s);
+    const n = all.length, cur = spanOf(key);
+    const ar = aspectOf(a);
+    if (!ar) measureAspect(a).then(() => { if (step === 3) render(); });
+    const size = ar && wallSize(ar, spanSlot(layout.slots, key, cur));
+    const value = h('span', { class: 'ed-size-value' }, size ? `ca. ${meters(size.w)} × ${meters(size.h)} m` : '');
+    const head = h('div', { class: 'ed-size-head' }, h('span', { class: 'ed-label', id: `size-${a.id}` }, 'Größe an der Wand'), value);
+    if (n < 2) {
+      return h('div', { class: 'ed-size' + (cls ? ` ${cls}` : '') }, head,
+        h('span', { class: 'ed-size-note' }, 'An diesem Wandstück gibt es nur einen Platz. Für ein großes Bild eine Wand mit mehreren Plätzen wählen.'));
+    }
+    const ks = n <= 4 ? Array.from({ length: n }, (_, i) => i + 1) : [1, 2, 3, n];
+    let blocker = null;
+    const opts = ks.map((k) => {
+      const win = k === cur ? { start: key } : spanWindow(key, k);
+      if (!win.start && win.blocker) blocker ||= win.blocker;
+      return h('button', {
+        class: 'ed-segbtn' + (k === cur ? ' on' : ''), role: 'radio', 'aria-checked': String(k === cur), disabled: !win.start,
+        title: win.start ? '' : 'Daneben ist nicht genug frei',
+        onclick: () => { if (k !== cur) { setSpan(key, k); toast(k === 1 ? 'Das Werk belegt wieder einen Platz.' : `Das Werk hängt jetzt groß über ${k === n ? 'die ganze Wand' : `${k} Plätze`}.`); } },
+      }, spanLabel(k, n));
+    });
+    const note = blocker
+      ? `Größer geht nicht: Daneben hängt „${blocker.title || 'Ohne Titel'}“. Hängen Sie es erst um oder ab.`
+      : cur > 1 ? `Belegt ${cur} von ${n} Plätzen an diesem Wandstück.` : 'Für ein großes Bild mehrere Plätze nebeneinander belegen.';
+    return h('div', { class: 'ed-size' + (cls ? ` ${cls}` : '') }, head,
+      h('div', { class: 'ed-seg', role: 'radiogroup', 'aria-labelledby': `size-${a.id}` }, opts),
+      h('span', { class: 'ed-size-note' }, note));
+  }
 
   // ======================================================================
   // Rahmen: Schritte
@@ -295,6 +427,7 @@ export function startEditor(opts) {
   let sheetOpen = false;     // Handy hochkant: Blatt unter dem Plan groß (true) oder klein
   let shownSel = null;       // zuletzt gezeigter ausgewählter Raum (dann Seitenleiste nach oben)
   function render() {
+    renderMuseumBtn();
     renderStepper();
     let scrollers = [...stage.querySelectorAll('[data-keep-scroll]')].map((el) => [el.dataset.keepScroll, el.scrollTop]);
     // Neu ausgewählter Raum: Karte steht oben in der Seitenleiste, also dorthin scrollen
@@ -354,6 +487,9 @@ export function startEditor(opts) {
           h('span', { class: 'ed-preset-name' }, t.label),
           h('span', { class: 'ed-preset-size' }, `${t.w} × ${t.d} m`),
           h('span', { class: 'ed-preset-add', 'aria-hidden': 'true' }, '+')))),
+      h('div', { class: 'ed-tplrow' },
+        h('button', { class: 'ed-btn', onclick: () => showTemplates() }, icon('layout', 16), 'Vorlagen …'),
+        h('span', { class: 'ed-small' }, 'Räume als Vorlage speichern oder eine Vorlage verwenden')),
     );
     stage.replaceChildren(h('div', { class: 'ed-split' + (sheetOpen ? ' sheet-open' : '') }, side, plan.el));
     plan.draw();
@@ -363,7 +499,7 @@ export function startEditor(opts) {
     const src = roomOf(r.id);
     const t = ROOM_TYPES[r.type];
     const slots = layout.slots.filter((s) => s.room === r.id);
-    const used = slots.filter((s) => data.hangings[s.key]).length;
+    const used = slots.filter((s) => taken(s.key)).length;
     let before = null;
     const noDoor = data.rooms.length > 1 && !r.doors.length;
     return h('section', { class: 'ed-card ed-selected' },
@@ -596,8 +732,10 @@ export function startEditor(opts) {
         const { full, thumb } = await prepareImage(f);
         const image = await putImage(full);
         const th = await putImage(thumb);
+        // Seitenverhältnis gleich merken (für die Größe an der Wand im Editor)
+        const ar = await createImageBitmap(thumb).then((b) => { const r = b.width / b.height; b.close?.(); return r; }).catch(() => 0);
         const title = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
-        added.push({ id: newId(), kind: 'bild', title, initials: '', year: String(new Date().getFullYear()), image, thumb: th, tags: {} });
+        added.push({ id: newId(), kind: 'bild', title, initials: '', year: String(new Date().getFullYear()), image, thumb: th, tags: {}, ...(ar > 0 ? { ar: Math.round(ar * 10000) / 10000 } : {}) });
       } catch (e) {
         toast(`„${f.name}“: ${e.message}`, 6000);
       }
@@ -687,7 +825,7 @@ export function startEditor(opts) {
         h('p', { class: 'ed-small' }, `Art: ${KIND_LABEL[a.kind]} (wird automatisch erkannt)`),
         h('div', { class: 'ed-card ed-where' },
           slot
-            ? [h('p', {}, 'Hängt in ', h('b', {}, slotLabel(slot)), '.'),
+            ? [h('p', {}, 'Hängt in ', h('b', {}, slotLabel(slot)), spanOf(slot.key) > 1 ? `, groß über ${spanOf(slot.key)} Plätze` : '', '.'),
               h('button', { class: 'ed-btn', onclick: () => { hangRoom = slot.room; pickArt = null; pickSlot = slot.key; goStepKeep(3); } }, 'Im Raum zeigen')]
             : [h('p', {}, 'Hängt noch nicht im Museum.'),
               h('button', { class: 'ed-btn ed-primary', onclick: () => { pickArt = a.id; goStepKeep(3); } }, 'Jetzt aufhängen →')]),
@@ -767,7 +905,7 @@ export function startEditor(opts) {
       return h('button', {
         class: 'ed-listitem' + (pickArt === a.id ? ' on' : ''), draggable: 'true', 'aria-pressed': String(pickArt === a.id),
         onclick: () => {
-          if (pickSlot && !data.hangings[pickSlot]) { hangArt(a.id, pickSlot); return; }
+          if (pickSlot && !taken(pickSlot)) { hangArt(a.id, pickSlot); return; }
           pickArt = pickArt === a.id ? null : a.id; pickSlot = null; render();
         },
         ondragstart: (e) => { e.dataTransfer.setData('text/x-art', a.id); e.dataTransfer.effectAllowed = 'move'; document.body.classList.add('ed-dragging-art'); },
@@ -803,7 +941,7 @@ export function startEditor(opts) {
   function showRoom(id) { if (!id || id === hangRoom) return; hangRoom = id; pickSlot = null; needFit = true; render(); }
   function roomStats(id) {
     const slots = layout.slots.filter((s) => s.room === id);
-    const used = slots.filter((s) => data.hangings[s.key]).length;
+    const used = slots.filter((s) => taken(s.key)).length;
     return { total: slots.length, used, free: slots.length - used };
   }
   function roomNavigator() {
@@ -857,6 +995,7 @@ export function startEditor(opts) {
       if (a) {
         bar.append(thumbEl(a, 'ed-listthumb'),
           h('span', { class: 'ed-statusbar-text' }, h('b', {}, `„${a.title || 'Ohne Titel'}“`), ` hängt hier (${slotLabel(s)}).`),
+          sizeControl(a, pickSlot, 'ed-size-bar'),
           h('button', { class: 'ed-btn', onclick: () => { editArt = a.id; goStep(2); } }, 'Angaben ändern'),
           h('button', { class: 'ed-btn', onclick: () => { const t = a.title; unhang(a.id); pickSlot = null; render(); toast(`„${t || 'Ohne Titel'}“ abgehängt. Es bleibt in der Sammlung.`); } }, 'Abhängen'),
           h('button', { class: 'ed-x', 'aria-label': 'Auswahl aufheben', onclick: () => { pickSlot = null; render(); } }, '×'));
@@ -867,19 +1006,21 @@ export function startEditor(opts) {
     } else {
       const r = placedRoom(hangRoom);
       const slots = layout.slots.filter((s) => s.room === hangRoom);
-      const used = slots.filter((s) => data.hangings[s.key]).length;
+      const used = slots.filter((s) => taken(s.key)).length;
       bar.append(h('span', { class: 'ed-statusbar-text' }, h('b', {}, r?.name), ` · ${used} von ${slots.length} Plätzen belegt. ${isStacked() ? 'Unten ein Werk antippen, dann oben einen freien Platz.' : isShort() ? `Links ein Werk ${tm('anklicken', 'antippen')}, dann einen freien Platz.` : tm('Bilder ziehen oder anklicken; ein Platz mit Bild zeigt beim Anklicken, was dort hängt.', 'Erst ein Werk antippen, dann einen freien Platz. Ein Platz mit Bild zeigt beim Antippen, was dort hängt.')}`));
     }
     return bar;
   }
 
   function hangArt(artId, slotKey) {
+    slotKey = anchorAt(slotKey) || slotKey;
     const art = artOf(artId);
     const slot = slotOf(slotKey);
     if (!art || !slot) return;
     const prev = data.hangings[slotKey];
     commit(() => {
-      for (const [k, id] of Object.entries(data.hangings)) if (id === artId) delete data.hangings[k];
+      for (const [k, id] of Object.entries(data.hangings)) if (id === artId) { delete data.hangings[k]; if (k !== slotKey) delete data.spans?.[k]; }
+      if (prev !== artId) delete data.spans?.[slotKey];
       data.hangings[slotKey] = artId;
     });
     pickArt = null; pickSlot = null;
@@ -889,7 +1030,7 @@ export function startEditor(opts) {
     toast(`✓ „${art.title || 'Ohne Titel'}“ hängt jetzt: ${slotLabel(slot)}.` + (replaced ? ` „${replaced.title}“ ist zurück in der Sammlung.` : ''));
   }
   function unhang(artId) {
-    commit(() => { for (const [k, id] of Object.entries(data.hangings)) if (id === artId) delete data.hangings[k]; });
+    commit(() => { for (const [k, id] of Object.entries(data.hangings)) if (id === artId) { delete data.hangings[k]; delete data.spans?.[k]; } });
   }
   let flash = null;
 
@@ -1066,28 +1207,40 @@ export function startEditor(opts) {
           g.labels.append(sv('text', { x, y: z + 0.12, 'font-size': 0.36, class: 'ed-doorlabel' }, `Tür → ${d.other.name}`));
         }
         g.labels.append(sv('text', { x: r.x, y: r.z + 0.4, 'font-size': Math.min(1.3, r.w / 9), class: 'ed-rname ed-rname-big' }, r.name));
-        for (const s of layout.slots.filter((q) => q.room === hangRoom)) g.slots.append(slotEl(s));
+        // Plätze, die ein großes Bild mitbelegt, zeigt der Plan nicht einzeln: Das Bild steht mittig darüber.
+        for (const s of layout.slots.filter((q) => q.room === hangRoom)) if (anchorAt(s.key) === s.key || !taken(s.key)) g.slots.append(slotEl(s));
       }
       svg.replaceChildren(g.rooms, g.doors, g.labels, g.slots);
       if (flash) setTimeout(() => { flash = null; }, 1200);
     }
 
-    function slotEl(s) {
-      const art = artOf(data.hangings[s.key]);
+    function slotEl(s0) {
+      const art = artOf(data.hangings[s0.key]);
+      const span = art ? spanOf(s0.key) : 1;
+      const s = span > 1 ? spanSlot(layout.slots, s0.key, span) : s0;
       const tx = -s.nz, tz = s.nx;
-      const half = Math.min(s.maxW, 2.4) / 2;
+      // Leerer Platz: größtmögliche Breite; hängt ein Werk: seine echte Breite (große Bilder über mehrere Plätze)
+      const known = art && (art.ar > 0 || aspects.has(art.id));
+      const ar = art && aspectOf(art);
+      if (art && !known) measureAspect(art).then(() => { if (step === 3) planRef?.draw(); });
+      const full = art && ar ? wallSize(ar, s).w : s.maxW;
+      const half = (span > 1 ? full : Math.min(full, 2.4)) / 2;
       const lx = s.x + s.nx * 0.12, lz = s.z + s.nz * 0.12;
       const T = 0.95, off = 0.22 + T / 2;
       const cx = s.x + s.nx * off, cz = s.z + s.nz * off;
-      const sel = s.key === pickSlot;
-      const cls = 'ed-slot' + (art ? ' full' : ' empty') + (sel ? ' sel' : '') + (pickArt && !art ? ' target' : '') + (flash === s.key ? ' flash' : '');
-      const g = sv('g', { class: cls, 'data-slot': s.key, tabindex: '0', role: 'button', 'aria-label': art ? `${slotLabel(s)}: ${art.title || 'Ohne Titel'}` : `${slotLabel(s)}: frei` },
+      // Großes Bild: Kachel entlang der Wand breiter, damit man es auf einen Blick erkennt
+      const TW = span > 1 ? Math.min(2 * half, T * (1 + 0.9 * (span - 1))) : T;
+      const along = Math.abs(tx) > Math.abs(tz);
+      const tw = along ? TW : T, th = along ? T : TW;
+      const sel = s0.key === pickSlot;
+      const cls = 'ed-slot' + (art ? ' full' : ' empty') + (span > 1 ? ' big' : '') + (sel ? ' sel' : '') + (pickArt && !art ? ' target' : '') + (flash === s0.key ? ' flash' : '');
+      const g = sv('g', { class: cls, 'data-slot': s0.key, tabindex: '0', role: 'button', 'aria-label': art ? `${slotLabel(s0)}: ${art.title || 'Ohne Titel'}${span > 1 ? `, über ${span} Plätze` : ''}` : `${slotLabel(s0)}: frei` },
         sv('line', { x1: lx - tx * half, y1: lz - tz * half, x2: lx + tx * half, y2: lz + tz * half, class: 'ed-slotline' }),
-        sv('rect', { x: cx - T / 2, y: cz - T / 2, width: T, height: T, rx: 0.1, class: 'ed-tile' }),
+        sv('rect', { x: cx - tw / 2, y: cz - th / 2, width: tw, height: th, rx: 0.1, class: 'ed-tile' }),
         sv('title', {}, art ? `${art.title || 'Ohne Titel'} (${artLine(art)}): anklicken für Abhängen oder Ändern` : 'Freier Platz: anklicken oder ein Werk hierher ziehen'));
       if (art) {
         const url = thumbUrl(art);
-        if (url) g.append(sv('image', { href: url, x: cx - T / 2 + 0.07, y: cz - T / 2 + 0.07, width: T - 0.14, height: T - 0.14, preserveAspectRatio: 'xMidYMid slice' }));
+        if (url) g.append(sv('image', { href: url, x: cx - tw / 2 + 0.07, y: cz - th / 2 + 0.07, width: tw - 0.14, height: th - 0.14, preserveAspectRatio: 'xMidYMid slice' }));
         if (art.kind === 'video') g.append(sv('text', { x: cx, y: cz + 0.16, class: 'ed-slotplay', 'font-size': 0.45 }, '▶'));
       } else {
         g.append(sv('text', { x: cx, y: cz + T * 0.2, class: 'ed-plus', 'font-size': T * 0.6 }, '+'));
@@ -1286,6 +1439,7 @@ export function startEditor(opts) {
   }
 
   function slotClick(key) {
+    key = anchorAt(key) || key;
     if (pickArt) { hangArt(pickArt, key); return; }
     pickSlot = pickSlot === key ? null : key;
     render();
@@ -1293,7 +1447,7 @@ export function startEditor(opts) {
 
   // ---------- Tastatur, Fenster ----------
   addEventListener('keydown', (e) => {
-    if (tour || welcomeOpen) return;
+    if (tour || welcomeOpen || modalOpen) return;
     if (e.target.closest?.('input, textarea, select')) return;
     if (e.key === 'Escape') { pickArt = null; pickSlot = null; editArt = null; showCats = false; render(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
@@ -1311,6 +1465,329 @@ export function startEditor(opts) {
     render();
   });
 
+  // ======================================================================
+  // Dialoge (Meine Museen, Neues Museum, Vorlagen)
+  // ======================================================================
+  let modalOpen = 0;
+  /**
+   * Öffnet einen Dialog im Stil der Begrüßung. Auf dem Handy kommt er als Blatt von unten.
+   * Esc, das × und ein Klick daneben schließen ihn; die Tab-Taste bleibt im Dialog.
+   */
+  function openModal({ label, cls = '' }) {
+    const prev = document.activeElement;
+    modalOpen++;
+    const card = h('div', { class: `ed-modal-card ed-dlg ${cls}`, tabindex: '-1' });
+    const dlg = h('div', { class: 'ed-modal ed-modal-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': label }, card);
+    // Trennlinie unter dem Kopf, sobald der Inhalt darunter weggescrollt ist
+    card.addEventListener('scroll', (e) => {
+      if (e.target.classList?.contains('ed-dlg-body')) card.classList.toggle('scrolled', e.target.scrollTop > 2);
+    }, true);
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true; modalOpen--; dlg.remove();
+      document.removeEventListener('keydown', onKey, true);
+      if (prev?.isConnected) prev.focus?.();
+    };
+    // Auf dem ganzen Dokument hören: Nach dem Neuzeichnen des Inhalts kann der Fokus kurz auf <body> liegen
+    function onKey(e) {
+      if (!dlg.isConnected || dlg !== [...document.querySelectorAll('.ed-modal')].pop()) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+      if (e.key !== 'Tab') return;
+      const f = [...card.querySelectorAll('button, input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent);
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement);
+      if (i < 0) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+      else if (e.shiftKey && i === 0) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+    }
+    document.addEventListener('keydown', onKey, true);
+    // Fokus nach dem Neuzeichnen im Dialog halten
+    new MutationObserver(() => { if (!card.contains(document.activeElement)) card.focus({ preventScroll: true }); }).observe(card, { childList: true });
+    // Nur schließen, wenn der Klick auch auf dem Hintergrund begonnen hat (nicht beim Markieren von Text)
+    let downOut = false;
+    dlg.addEventListener('pointerdown', (e) => { downOut = e.target === dlg; });
+    dlg.addEventListener('click', (e) => { if (downOut && e.target === dlg) close(); downOut = false; });
+    document.body.append(dlg);
+    return { dlg, card, close };
+  }
+  /** Kopf eines Dialogs: kleine Überschrift, Titel, Schließen-Knopf. */
+  const dlgHead = (eyebrow, title, close, back) => h('div', { class: 'ed-dlg-head' },
+    back && h('button', { class: 'ed-tool ed-dlg-back', 'aria-label': 'Zurück', title: 'Zurück', onclick: back }, icon('chevron-left', 20)),
+    h('div', { class: 'ed-dlg-titles' }, h('span', { class: 'ed-eyebrow' }, eyebrow), h('h2', {}, title)),
+    h('button', { class: 'ed-x', 'aria-label': 'Schließen', onclick: close }, '×'));
+
+  const statusPill = (pub, cls = '') => h('span', { class: `ed-pill ${pub ? 'ok' : 'draft'} ${cls}` }, pub ? 'Veröffentlicht' : 'Entwurf');
+  function renderMuseumBtn() {
+    museumBtn.replaceChildren(
+      h('span', { class: 'ed-museum-name' }, h('span', { class: 'ed-museum-text' }, data.name || 'Museum'), icon('chevron-down', 14)),
+      statusPill(data.published, 'ed-museum-status'));
+    museumBtn.title = `${data.name}: ${data.published ? 'Besucher können es sehen' : 'Entwurf, nur Sie sehen es'}. Hier Museum wechseln, umbenennen oder veröffentlichen.`;
+    museumBtn.setAttribute('aria-label', `Museum „${data.name}“, ${data.published ? 'veröffentlicht' : 'Entwurf'}. Meine Museen öffnen`);
+  }
+
+  /** Ändert die Sammlung aller Museen (vorher wird das aktuelle Museum gespeichert). */
+  function withLib(fn) {
+    saveNow();
+    const lib = loadLibrary();
+    const res = fn(lib);
+    showSaved(saveLibrary(lib));
+    return res;
+  }
+  /** Wie viele Werke in einem Museum hängen (nur Werke, die es noch gibt). */
+  function hungCount(m) {
+    const ids = new Set(data.artworks.map((a) => a.id));
+    return Object.values(m.hangings || {}).filter((id) => ids.has(id)).length;
+  }
+  const museumMeta = (m) => `${plural(m.rooms.length, 'Raum', 'Räume')} · ${plural(hungCount(m), 'Werk hängt', 'Werke hängen')}`;
+
+  /** Wechselt in ein anderes Museum: speichern, laden, Rückgängig und Auswahl leeren, Schritt 1. */
+  function switchMuseum(id) {
+    withLib((lib) => { lib.current = id; data = museumData(lib, id); });
+    undoStack.length = 0; undoBtn.disabled = true;
+    selRoom = null; confirmRemove = false; hangRoom = null; pickArt = null; pickSlot = null;
+    editArt = null; showCats = false; videoForm = false; sheetOpen = false;
+    layout = planLayout(data.rooms);
+    reconcile();
+    needFit = true;
+    goStep(1);
+  }
+
+  // ---------- Meine Museen ----------
+  function showMuseums() {
+    const { card, close } = openModal({ label: 'Meine Museen', cls: 'ed-dlg-museums' });
+    let renaming = null, confirmDel = null, confirmOff = null;
+
+    function draw() {
+      const lib = withLibRead();
+      card.replaceChildren(
+        dlgHead('Alle Ihre Museen', 'Meine Museen', close),
+        h('div', { class: 'ed-dlg-body' },
+          h('div', { class: 'ed-legend' },
+            h('p', {}, statusPill(true), h('span', {}, 'Besucher können es auf der Startseite auswählen.')),
+            h('p', {}, statusPill(false), h('span', {}, 'Nur Sie sehen es.'))),
+          h('ul', { class: 'ed-museums' }, lib.museums.map((m) => museumRow(lib, m))),
+          h('p', { class: 'ed-small' }, 'Die Werke-Sammlung teilen sich alle Museen. Änderungen an einem veröffentlichten Museum sehen Besucher sofort.')),
+        h('div', { class: 'ed-dlg-foot' },
+          h('button', { class: 'ed-btn ed-primary', onclick: () => { close(); showNewMuseum(true); } }, icon('plus', 16), 'Neues Museum')));
+      // Rückfrage (Löschen, Zurückziehen) muss sichtbar sein, auch wenn sie unten in der Liste steht
+      card.querySelector('.ed-mus .ed-confirm')?.scrollIntoView({ block: 'nearest' });
+    }
+    /** Liest die Sammlung, ohne etwas zu ändern (das aktuelle Museum aber vorher speichern). */
+    function withLibRead() { saveNow(); return loadLibrary(); }
+
+    function museumRow(lib, m) {
+      const cur = m.id === data.id;
+      const only = lib.museums.length <= 1;
+      const lastPublished = m.published && publishedMuseums(lib).length === 1;
+      const setPublished = (on) => {
+        withLib((l) => { museumOf(l, m.id).published = on; });
+        if (cur) data.published = on;
+        confirmOff = null;
+        renderMuseumBtn(); draw();
+        toast(on ? `„${m.name}“ ist veröffentlicht. Besucher können es jetzt auf der Startseite auswählen.` : `„${m.name}“ ist jetzt ein Entwurf. Nur Sie sehen es.`, 5000);
+      };
+      const sw = h('button', {
+        class: 'ed-switch', role: 'switch', 'aria-checked': String(m.published), 'aria-label': `„${m.name}“ veröffentlichen`,
+        title: m.published ? 'Veröffentlicht: Besucher können es sehen. Antippen, um es zurückzuziehen.' : 'Entwurf: Antippen, um es zu veröffentlichen.',
+        onclick: () => {
+          if (m.published && lastPublished) { confirmOff = m.id; confirmDel = null; draw(); return; }
+          setPublished(!m.published);
+        },
+      }, h('span', { class: 'ed-switch-knob' }));
+
+      let body;
+      if (renaming === m.id) {
+        const input = h('input', { class: 'ed-input ed-input-big', value: m.name, maxlength: 60, 'aria-label': 'Name des Museums', required: true });
+        body = h('form', {
+          class: 'ed-row ed-rename', onsubmit: (e) => {
+            e.preventDefault();
+            const name = input.value.trim();
+            if (!name) { input.focus(); return; }
+            withLib((l) => { museumOf(l, m.id).name = name; });
+            if (cur) data.name = name;
+            renaming = null;
+            renderMuseumBtn(); fitTop(); draw();
+            toast(`Umbenannt in „${name}“.`);
+          },
+        }, input,
+        h('button', { class: 'ed-btn ed-primary', type: 'submit' }, 'Sichern'),
+        h('button', { class: 'ed-btn', type: 'button', onclick: () => { renaming = null; draw(); } }, 'Abbrechen'));
+        input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); renaming = null; draw(); } });
+        setTimeout(() => { input.focus(); input.select(); });
+      } else {
+        body = h('div', { class: 'ed-mus-text' },
+          h('span', { class: 'ed-mus-name' }, h('span', { class: 'ed-mus-title' }, m.name), cur && h('span', { class: 'ed-mus-cur' }, 'Wird bearbeitet')),
+          h('span', { class: 'ed-mus-meta' }, statusPill(m.published), h('span', {}, museumMeta(m))));
+      }
+
+      return h('li', { class: 'ed-mus' + (cur ? ' cur' : '') },
+        h('div', { class: 'ed-mus-main' },
+          planThumb(m.rooms, 'ed-mus-thumb'),
+          body,
+          renaming !== m.id && sw),
+        renaming !== m.id && h('div', { class: 'ed-mus-actions' },
+          cur ? h('span', { class: 'ed-small ed-mus-here' }, icon('check', 14), 'Geöffnet')
+            : h('button', { class: 'ed-btn ed-accent', onclick: () => { close(); switchMuseum(m.id); toast(`„${m.name}“ geöffnet.`); } }, 'Öffnen'),
+          h('button', { class: 'ed-btn', onclick: () => { renaming = m.id; confirmDel = null; confirmOff = null; draw(); } }, 'Umbenennen'),
+          h('button', {
+            class: 'ed-btn ed-danger', disabled: only, title: only ? 'Das einzige Museum kann nicht gelöscht werden.' : null,
+            onclick: () => { confirmDel = m.id; confirmOff = null; draw(); },
+          }, 'Löschen')),
+        confirmOff === m.id && h('div', { class: 'ed-confirm' },
+          h('p', {}, `„${m.name}“ ist Ihr einziges veröffentlichtes Museum. Als Entwurf sehen Besucher dann gar kein Museum mehr.`),
+          h('div', { class: 'ed-row' },
+            h('button', { class: 'ed-btn ed-danger-solid', onclick: () => setPublished(false) }, 'Trotzdem zurückziehen'),
+            h('button', { class: 'ed-btn', onclick: () => { confirmOff = null; draw(); } }, 'Abbrechen'))),
+        confirmDel === m.id && h('div', { class: 'ed-confirm' },
+          h('p', {}, `„${m.name}“ wirklich löschen? Seine Räume und was wo hängt gehen verloren. Die Werke bleiben in der Sammlung.`
+            + (m.published ? ' Besucher sehen es dann nicht mehr.' : '')),
+          h('div', { class: 'ed-row' },
+            h('button', { class: 'ed-btn ed-danger-solid', onclick: () => {
+              const wasCur = cur;
+              withLib((l) => removeMuseum(l, m.id));
+              confirmDel = null;
+              if (wasCur) {
+                // Erst auf das neue aktuelle Museum umstellen, sonst würde beim Wechsel das gelöschte gespeichert
+                const lib2 = loadLibrary();
+                data = museumData(lib2, lib2.current);
+                switchMuseum(lib2.current);
+              }
+              draw();
+              toast(`„${m.name}“ gelöscht. Die Werke sind weiter in der Sammlung.` + (wasCur ? ` Geöffnet ist jetzt „${data.name}“.` : ''), 5000);
+            } }, 'Ja, löschen'),
+            h('button', { class: 'ed-btn', onclick: () => { confirmDel = null; draw(); } }, 'Abbrechen'))));
+    }
+    draw();
+    card.querySelector('.ed-x').focus();
+  }
+
+  // ---------- Kleiner Grundriss als Vorschau ----------
+  /** Zeichnet die Räume von oben als kleines Bild (für Museen und Vorlagen). */
+  function planThumb(rooms, cls) {
+    const rs = planLayout(rooms).rooms;
+    const svgEl = sv('svg', { class: 'ed-planthumb ' + (cls || ''), 'aria-hidden': 'true', preserveAspectRatio: 'xMidYMid meet' });
+    if (!rs.length) { svgEl.setAttribute('viewBox', '0 0 10 10'); return svgEl; }
+    const m = 1.5;
+    const x0 = Math.min(...rs.map((r) => r.x0)) - m, x1 = Math.max(...rs.map((r) => r.x1)) + m;
+    const z0 = Math.min(...rs.map((r) => r.z0)) - m, z1 = Math.max(...rs.map((r) => r.z1)) + m;
+    svgEl.setAttribute('viewBox', `${x0} ${z0} ${x1 - x0} ${z1 - z0}`);
+    for (const r of rs) {
+      const shape = r.octagon ? sv('polygon', { points: octPoints(r.x, r.z, r.w / 2).join(' ') }) : sv('rect', { x: r.x0, y: r.z0, width: r.w, height: r.d });
+      shape.style.setProperty('--wall', hex(WALL_COLORS[r.color]));
+      svgEl.append(shape);
+    }
+    return svgEl;
+  }
+  /** Auswahlkarte mit Grundriss (Radio-Knopf, damit Tastatur und Vorlesen funktionieren). */
+  function tplCard({ name, meta, rooms, group, value, checked, onpick }) {
+    const input = h('input', { type: 'radio', name: group, value, checked, class: 'ed-tpl-radio', onchange: () => onpick(value) });
+    return h('label', { class: 'ed-tpl' + (checked ? ' on' : '') },
+      input,
+      h('span', { class: 'ed-tpl-plan' }, planThumb(rooms)),
+      h('span', { class: 'ed-tpl-text' }, h('span', { class: 'ed-tpl-name' }, name), h('span', { class: 'ed-tpl-meta' }, meta)));
+  }
+  const tplMeta = (t) => plural(t.rooms.length, 'Raum', 'Räume') + (t.builtin ? '' : ' · Ihre Vorlage');
+
+  // ---------- Neues Museum ----------
+  function showNewMuseum(fromList = false) {
+    const { card, close } = openModal({ label: 'Neues Museum', cls: 'ed-dlg-new' });
+    const lib = (saveNow(), loadLibrary());
+    const options = [
+      ...allTemplates(lib).map((t) => ({ value: `t:${t.id}`, name: t.name, meta: tplMeta(t), rooms: t.rooms })),
+      { value: 'copy', name: `Kopie von „${data.name}“`, meta: `${plural(data.rooms.length, 'Raum', 'Räume')} · mit allen Werken`, rooms: data.rooms },
+    ];
+    let pick = options[0].value;
+    const nameIn = h('input', { id: 'newMuseumName', class: 'ed-input ed-input-big', maxlength: 60, placeholder: 'z. B. Kunst der 7. Klassen', required: true });
+    const grid = h('div', { class: 'ed-tpls', role: 'radiogroup', 'aria-label': 'Womit soll es anfangen?' });
+    const drawGrid = () => grid.replaceChildren(...options.map((o) => tplCard({ ...o, group: 'newStart', checked: o.value === pick, onpick: (v) => { pick = v; drawGrid(); grid.querySelector('input:checked')?.focus(); } })));
+    drawGrid();
+    const err = h('p', { class: 'ed-warn', hidden: true }, 'Bitte geben Sie dem Museum einen Namen.');
+    const back = () => { close(); showMuseums(); };
+    const form = h('form', {
+      class: 'ed-dlg-form', novalidate: true, onsubmit: (e) => {
+        e.preventDefault();
+        const name = nameIn.value.trim();
+        if (!name) { err.hidden = false; nameIn.focus(); return; }
+        const m = withLib((l) => addMuseum(l, pick === 'copy' ? { name, copyOf: data.id } : { name, template: pick.slice(2) }));
+        close();
+        switchMuseum(m.id);
+        toast(`„${m.name}“ angelegt. Es ist ein Entwurf: Besucher sehen es erst, wenn Sie es unter „Meine Museen“ veröffentlichen.`, 6500);
+      },
+    },
+    dlgHead('Meine Museen', 'Neues Museum', close, fromList ? back : null),
+    h('div', { class: 'ed-dlg-body' },
+      h('div', { class: 'ed-field' }, h('label', { class: 'ed-label', for: 'newMuseumName' }, 'Name (sehen die Besucher auf der Startseite)'), nameIn, err),
+      h('div', { class: 'ed-field' }, h('span', { class: 'ed-label' }, 'Womit soll es anfangen?'), grid),
+      h('p', { class: 'ed-small' }, 'Die Werke-Sammlung ist in allen Museen dieselbe. Das neue Museum ist zuerst ein Entwurf: Nur Sie sehen es.')),
+    h('div', { class: 'ed-dlg-foot' },
+      h('button', { class: 'ed-btn', type: 'button', onclick: fromList ? back : close }, fromList ? 'Zurück' : 'Abbrechen'),
+      h('button', { class: 'ed-btn ed-primary', type: 'submit' }, 'Museum anlegen')));
+    nameIn.addEventListener('input', () => { err.hidden = true; });
+    card.append(form);
+    nameIn.focus();
+  }
+
+  // ---------- Vorlagen (Schritt 1) ----------
+  function showTemplates() {
+    const { card, close } = openModal({ label: 'Vorlagen für Räume', cls: 'ed-dlg-tpl' });
+    let pick = null, confirmDel = false;
+
+    function draw() {
+      saveNow();
+      const lib = loadLibrary();
+      const tpls = allTemplates(lib);
+      if (pick && !tpls.some((t) => t.id === pick)) pick = null;
+      const t = pick && tpls.find((x) => x.id === pick);
+      const nameIn = h('input', { class: 'ed-input', value: data.name, maxlength: 60, 'aria-label': 'Name der Vorlage' });
+      const scroll = card.querySelector('.ed-dlg-body')?.scrollTop || 0;
+      card.replaceChildren(
+        dlgHead('Räume', 'Vorlagen', close),
+        h('div', { class: 'ed-dlg-body' },
+          h('p', { class: 'ed-help' }, 'Eine Vorlage ist eine fertige Anordnung von Räumen. Mit ihr legen Sie schnell ein neues Museum an oder ersetzen die Räume dieses Museums.'),
+          h('h3', { class: 'ed-dlg-h' }, 'Vorlage verwenden'),
+          h('div', { class: 'ed-tpls', role: 'radiogroup', 'aria-label': 'Vorlage' }, tpls.map((x) => tplCard({
+            name: x.name, meta: tplMeta(x), rooms: x.rooms, group: 'useTpl', value: x.id, checked: x.id === pick,
+            onpick: (v) => { pick = v; confirmDel = false; draw(); card.querySelector('.ed-tpl-radio:checked')?.focus(); card.querySelector('.ed-tpl-confirm')?.scrollIntoView({ block: 'nearest' }); },
+          }))),
+          t && (confirmDel
+            ? h('div', { class: 'ed-confirm ed-tpl-confirm' },
+              h('p', {}, `Vorlage „${t.name}“ löschen? Museen, die damit angelegt wurden, bleiben, wie sie sind.`),
+              h('div', { class: 'ed-row' },
+                h('button', { class: 'ed-btn ed-danger-solid', onclick: () => { withLib((l) => removeTemplate(l, t.id)); pick = null; confirmDel = false; draw(); toast(`Vorlage „${t.name}“ gelöscht.`); } }, 'Ja, löschen'),
+                h('button', { class: 'ed-btn', onclick: () => { confirmDel = false; draw(); } }, 'Abbrechen')))
+            : h('div', { class: 'ed-confirm ed-tpl-confirm' },
+              h('p', {}, `Die Räume von „${data.name}“ werden durch „${t.name}“ ersetzt. Werke, deren Platz dabei wegfällt, kommen zurück in die Sammlung. Mit „Rückgängig“ lässt sich das zurücknehmen.`),
+              h('div', { class: 'ed-row' },
+                h('button', { class: 'ed-btn ed-primary', onclick: () => { close(); applyTemplate(t); } }, 'Räume ersetzen'),
+                h('button', { class: 'ed-btn', onclick: () => { pick = null; draw(); } }, 'Abbrechen'),
+                !t.builtin && h('button', { class: 'ed-btn ed-danger ed-push', onclick: () => { confirmDel = true; draw(); } }, 'Vorlage löschen')))),
+          h('h3', { class: 'ed-dlg-h' }, 'Diese Räume als Vorlage speichern'),
+          h('form', {
+            class: 'ed-row ed-nowrap', onsubmit: (e) => {
+              e.preventDefault();
+              const name = nameIn.value.trim() || data.name;
+              const nt = withLib((l) => addTemplate(l, name, data.rooms));
+              pick = null; draw();
+              toast(`Vorlage „${nt.name}“ gespeichert. Sie steht jetzt auch bei „Neues Museum“ zur Wahl.`, 5000);
+            },
+          }, nameIn, h('button', { class: 'ed-btn', type: 'submit', disabled: !data.rooms.length }, 'Speichern')),
+          h('p', { class: 'ed-small' }, `Gespeichert wird nur die Anordnung der ${plural(data.rooms.length, 'Raum', 'Räume')}, nicht die Werke.`)));
+      const body = card.querySelector('.ed-dlg-body');
+      if (body) body.scrollTop = scroll;
+    }
+    draw();
+    card.querySelector('.ed-x').focus();
+  }
+  function applyTemplate(t) {
+    const before = Object.keys(data.hangings).length;
+    commit(() => { data.rooms = t.rooms.map((r) => ({ ...r })); });
+    const lost = before - Object.keys(data.hangings).length;
+    selRoom = null; confirmRemove = false; needFit = true;
+    render();
+    toast(`Räume aus „${t.name}“ übernommen.` + (lost ? ` ${plural(lost, 'Werk ist', 'Werke sind')} zurück in der Sammlung.` : '') + ' Mit „Rückgängig“ kommen die alten Räume zurück.', 6500);
+  }
+
   // ---------- Begrüßung ----------
   let welcomeOpen = false;
   function showWelcome() {
@@ -1321,7 +1798,7 @@ export function startEditor(opts) {
         h('span', { class: 'ed-eyebrow' }, 'Willkommen'),
         h('h2', { id: 'welcomeTitle' }, 'So richten Sie das Museum ein'),
         h('ol', { class: 'ed-welcome-steps' }, STEPS.map((s) => h('li', {}, h('span', { class: 'ed-welcome-icon' }, icon(STEP_ICONS[s.id], 22)), h('span', {}, h('b', {}, s.label), h('br'), s.lead)))),
-        h('p', { class: 'ed-small' }, 'Oben sehen Sie immer, in welchem Schritt Sie sind. Jede Änderung wird sofort gespeichert und lässt sich mit „Rückgängig“ zurücknehmen.'),
+        h('p', { class: 'ed-small' }, 'Oben links steht, welches Museum Sie gerade bearbeiten und ob Besucher es sehen können. Oben sehen Sie auch immer, in welchem Schritt Sie sind. Jede Änderung wird sofort gespeichert und lässt sich mit „Rückgängig“ zurücknehmen.'),
         h('button', { class: 'ed-btn ed-primary ed-btn-big', onclick: close }, 'Los geht’s')));
     dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
     document.body.append(dlg);
@@ -1336,8 +1813,10 @@ export function startEditor(opts) {
 
   // Für Tests im Browser
   window.__editor = {
-    get data() { return data; }, get layout() { return layout; }, goStep, hangArt, addRoom, openTour,
-    reset: () => { data = defaultData(); refresh(); },
+    get data() { return data; }, get layout() { return layout; }, goStep, hangArt, unhang, addRoom, openTour,
+    // Beispieldaten ins aktuelle Museum (Kennung, Name und Status bleiben)
+    reset: () => { data = { ...defaultData(), id: data.id, name: data.name, published: data.published }; refresh(); },
+    showMuseums, showTemplates, switchMuseum,
   };
 }
 

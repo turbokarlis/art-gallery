@@ -19,8 +19,12 @@
 
 /* ---------- Startseite ---------- */
 .start {
+  /* Farben der Startseite an einer Stelle (für eine spätere Umgestaltung) */
+  --st-ink: #f4ece0; --st-ink-soft: rgba(244, 236, 224, 0.7); --st-gold: #d8b56c;
+  --st-line: rgba(244, 236, 224, 0.35); --st-line-strong: rgba(244, 236, 224, 0.6);
+  --st-glass: rgba(20, 13, 15, 0.38); --st-glass-strong: rgba(20, 13, 15, 0.55);
   position: absolute; inset: 0; z-index: 40; color-scheme: dark;
-  display: grid; grid-template-rows: 1fr auto; color: #f4ece0;
+  display: grid; grid-template-rows: 1fr auto; color: var(--st-ink);
   font-family: var(--f-body);
   transition: opacity 0.7s ease;
   /* Notfalls (sehr kleine Höhe) scrollt die Startseite, damit die Fußzeile immer erreichbar bleibt */
@@ -46,7 +50,7 @@
 }
 .start-eyebrow {
   margin: 0 0 10px; font-size: 13px; font-weight: 600; letter-spacing: 0.32em; text-transform: uppercase;
-  color: #d8b56c; padding-left: 0.32em;
+  color: var(--st-gold); padding-left: 0.32em;
 }
 .start-title {
   margin: 0; font-family: "Cormorant Garamond", Georgia, serif; font-weight: 500;
@@ -54,9 +58,9 @@
   text-shadow: 0 2px 30px rgba(0, 0, 0, 0.45);
 }
 .start-rule { display: flex; align-items: center; gap: 12px; margin: 20px 0 16px; }
-.start-rule span { width: 72px; height: 1px; background: linear-gradient(to right, transparent, #d8b56c); }
+.start-rule span { width: 72px; height: 1px; background: linear-gradient(to right, transparent, var(--st-gold)); }
 .start-rule span:last-child { transform: scaleX(-1); }
-.start-rule i { width: 7px; height: 7px; background: #d8b56c; transform: rotate(45deg); }
+.start-rule i { width: 7px; height: 7px; background: var(--st-gold); transform: rotate(45deg); }
 .start-sub {
   margin: 0; font-family: "Cormorant Garamond", Georgia, serif; font-style: italic; font-weight: 500;
   font-size: clamp(20px, 2.6vw, 26px); color: rgba(244, 236, 224, 0.88);
@@ -73,9 +77,9 @@
 .start-enter svg { transition: transform 0.2s; }
 .start-enter:disabled { cursor: progress; opacity: 0.75; }
 .start-enter:disabled svg { display: none; }
-.start-ghost { background: rgba(20, 13, 15, 0.38); color: #f4ece0; border: 1px solid rgba(244, 236, 224, 0.35); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-.start-ghost:hover { background: rgba(20, 13, 15, 0.55); border-color: rgba(244, 236, 224, 0.6); }
-.start-meta { margin: 18px 0 0; min-height: 1.4em; font-size: 14px; letter-spacing: 0.06em; color: rgba(244, 236, 224, 0.7); }
+.start-ghost { background: var(--st-glass); color: var(--st-ink); border: 1px solid var(--st-line); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.start-ghost:hover { background: var(--st-glass-strong); border-color: var(--st-line-strong); }
+.start-meta { margin: 18px 0 0; min-height: 1.4em; font-size: 14px; letter-spacing: 0.06em; color: var(--st-ink-soft); }
 .start-foot {
   position: relative; display: flex; justify-content: space-between; gap: 12px;
   padding: 0 calc(20px + env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
@@ -85,7 +89,46 @@
   background: transparent; border: 0; color: rgba(244, 236, 224, 0.78); font: inherit; font-size: 14.5px; cursor: pointer;
 }
 .start-link:hover { color: #fff; background: rgba(244, 236, 224, 0.1); }
-.start :focus-visible { outline: 2px solid #d8b56c; outline-offset: 3px; }
+.start :focus-visible { outline: 2px solid var(--st-gold); outline-offset: 3px; }
+/* lange Museumsnamen: kleiner und ausgewogen umbrochen */
+.start-title.long { font-size: clamp(44px, 6vw, 84px); line-height: 1.02; text-wrap: balance; overflow-wrap: anywhere; }
+
+/* ---------- Auswahl, wenn mehrere Museen geöffnet sind ---------- */
+.start-choice { display: flex; flex-direction: column; align-items: center; width: 100%; margin-top: 34px; }
+.start-choice[hidden], .start-actions [hidden] { display: none; }
+.start-choice + .start-actions { margin-top: 26px; }
+.start-choice-label {
+  margin: 0 0 12px; font-size: 12px; font-weight: 600; letter-spacing: 0.24em; text-transform: uppercase;
+  color: var(--st-ink-soft); padding-left: 0.24em;
+}
+.start-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; width: 100%; max-width: 660px; }
+.start-card {
+  position: relative; flex: 1 1 180px; max-width: 260px; min-width: 0;
+  display: grid; grid-template-columns: auto 1fr; column-gap: 12px; row-gap: 2px; align-items: center; align-content: center;
+  padding: 12px 18px 12px 16px; border-radius: 12px; text-align: left; cursor: pointer;
+  background: var(--st-glass); border: 1px solid var(--st-line);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+/* Raute als Auswahlzeichen, wie in der Zierlinie unter dem Titel */
+.start-card::before {
+  content: ""; grid-row: 1 / span 2; width: 7px; height: 7px; margin: 0 2px;
+  border: 1px solid var(--st-gold); transform: rotate(45deg); transition: background 0.2s;
+}
+.start-card input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.start-card-name {
+  font-family: "Cormorant Garamond", Georgia, serif; font-size: 22px; font-weight: 600; line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.start-card-meta { font-size: 13px; letter-spacing: 0.04em; color: var(--st-ink-soft); white-space: nowrap; }
+.start-card:hover { background: var(--st-glass-strong); border-color: var(--st-line-strong); }
+.start-card:has(input:checked) { background: var(--st-glass-strong); border-color: var(--st-gold); box-shadow: inset 0 0 0 1px var(--st-gold); }
+.start-card:has(input:checked)::before { background: var(--st-gold); }
+.start-card:has(input:focus-visible) { outline: 2px solid var(--st-gold); outline-offset: 3px; }
+.start-card input:focus-visible { outline: none; }
+
+/* ---------- Keine Ausstellung geöffnet ---------- */
+.start[data-mode="none"] .start-sub { max-width: 30ch; text-wrap: balance; }
 
 /* ---------- Dialoge ---------- */
 .sheet {
@@ -161,6 +204,15 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
   .start-sub { font-size: clamp(18px, 5.4vw, 22px); text-wrap: balance; }
   .start-actions { flex-direction: column; align-items: stretch; width: 100%; max-width: 320px; }
   .start-enter { min-width: 0; }
+  .start-title.long { font-size: min(44px, 11.5vw); }
+  .start-choice { max-width: 320px; margin-top: 24px; }
+  .start-choice + .start-actions { margin-top: 20px; }
+  .start-cards { flex-direction: column; flex-wrap: nowrap; gap: 8px; }
+  .start-card { flex: none; max-width: none; padding: 9px 16px 9px 14px; }
+  .start-card-name { font-size: 20px; }
+  /* Auswahl: Untertitel weglassen, damit Karten, Knopf und Fußzeile auf den Bildschirm passen */
+  .start[data-mode="many"] .start-sub { display: none; }
+  .start[data-mode="many"] .start-rule { margin-bottom: 0; }
   .start-foot { padding-left: max(6px, env(safe-area-inset-left, 0px)); padding-right: max(6px, env(safe-area-inset-right, 0px)); gap: 4px; }
   .start-link { font-size: 13.5px; padding: 0 8px; }
   .keys thead { display: none; }
@@ -174,6 +226,16 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
   .keys td:last-child { order: 1; }
   .keys td:nth-child(2) { order: 2; }
   .sheet-head, .sheet-body, .sheet-foot { padding-left: 18px; padding-right: 18px; }
+}
+@media (max-width: 560px) and (max-height: 600px) {
+  .start[data-mode="many"] .start-rule { display: none; }
+  .start[data-mode="many"] .start-title { font-size: min(48px, 14vw); }
+  .start-choice { margin-top: 18px; }
+  .start-choice-label { margin-bottom: 8px; }
+  .start-choice + .start-actions { margin-top: 14px; }
+  .start[data-mode="many"] .start-actions { gap: 8px; }
+  .start[data-mode="many"] .start-enter, .start[data-mode="many"] .start-ghost { height: 48px; }
+  .start-card { padding-top: 7px; padding-bottom: 7px; }
 }
 @media (max-width: 360px) {
   .start-link svg { display: none; }
@@ -192,11 +254,22 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
   .start-enter { min-width: 210px; }
   .start-meta { margin-top: 8px; font-size: 13px; }
   .start-foot { padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)); }
+  .start-title.long { font-size: clamp(36px, 11vh, 56px); font-size: clamp(36px, 11dvh, 56px); }
+  /* Auswahl: Zierlinie und Untertitel weglassen, damit Karten und Knopf Platz haben */
+  .start[data-mode="many"] .start-rule, .start[data-mode="many"] .start-sub { display: none; }
+  .start-choice { margin-top: 12px; }
+  .start-choice-label { margin-bottom: 8px; font-size: 11px; }
+  .start-choice + .start-actions { margin-top: 12px; }
+  .start-card { flex-basis: 150px; column-gap: 10px; padding: 7px 12px 7px 12px; }
+  .start-card-name { font-size: 19px; }
+  .start-card-meta { font-size: 12px; letter-spacing: 0.02em; }
 }
 @media (max-height: 360px) and (min-width: 561px) {
   .start-rule { display: none; }
   .start-sub { margin-top: 8px; }
   .start-actions { margin-top: 14px; }
+  /* sehr flach: die Überschrift der Auswahl entfällt (Vorleseprogramme lesen sie trotzdem) */
+  .start-choice-label { display: none; }
 }
 
 /* ---------- Dialoge auf Handys: unten angedockte Blätter ---------- */
@@ -239,5 +312,5 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1px solid
   .switch input:checked::after { transform: translateX(20px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  #stage, .start, .start-enter, .switch input, .switch input::after { transition: none; }
+  #stage, .start, .start-enter, .start-card, .start-card::before, .switch input, .switch input::after { transition: none; }
 }

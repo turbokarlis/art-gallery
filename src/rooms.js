@@ -172,12 +172,16 @@ export function wallSlots(r, wall, doors = wallDoors(r, wall)) {
   for (const dr of doors) { free.push([fa, dr.offset - DOOR_W / 2 - 0.62]); fa = dr.offset + DOOR_W / 2 + 0.62; }
   free.push([fa, L / 2 - CORNER]);
   const slots = [];
+  let seg = 0;
   for (const [s0, s1] of free) {
     const len = s1 - s0;
     if (len < 1.6) continue;
     const n = r.spacing ? Math.max(1, Math.floor(len / r.spacing)) : 1;
     const maxW = Math.min(r.maxW, len / n - 0.9);
     if (maxW < 0.7) continue;
+    seg++;
+    // Anfang des Abschnitts und Richtung entlang der Wand: daraus berechnet spanSlot große Bilder über mehrere Plätze
+    const ax = r.x + wall.cx + s0 * cos, az = r.z + wall.cz - s0 * sin;
     for (let i = 0; i < n; i++) {
       const off = s0 + len * (i + 0.5) / n;
       slots.push({
@@ -186,10 +190,37 @@ export function wallSlots(r, wall, doors = wallDoors(r, wall)) {
         x: r.x + wall.cx + off * cos, z: r.z + wall.cz - off * sin, nx: wall.nx, nz: wall.nz,
         maxW, maxH: n === 1 && len > 6 ? Math.min(r.maxH + 0.6, cornice - 2.6) : r.maxH,
         cornice, trackY, trackGap: TRACK_GAP,
+        seg: `${r.id}/${wall.side}/${seg}`, si: i, sn: n, segLen: len, ax, az, dx: cos, dz: -sin,
       });
     }
   }
   return slots;
+}
+
+// ---------- Große Bilder über mehrere Plätze ----------
+/** Plätze desselben Wandabschnitts, der Reihe nach. */
+export const segSlots = (slots, s) => slots.filter((q) => q.seg === s.seg).sort((a, b) => a.si - b.si);
+
+/**
+ * Der Platz für ein Bild, das ab Platz `key` die nächsten `span` Plätze belegt: Mitte und
+ * größtmögliche Breite und Höhe über alle diese Plätze. span 1 = der Platz selbst.
+ */
+export function spanSlot(slots, key, span = 1) {
+  const s = slots.find((q) => q.key === key);
+  if (!s) return null;
+  const k = Math.max(1, Math.min(span | 0, s.sn - s.si));
+  if (k === 1) return s;
+  const unit = s.segLen / s.sn;
+  const t = unit * (s.si + k / 2);
+  const maxH = Math.max(s.maxH, Math.min(s.cornice - 2.5, s.maxH * (1 + 0.4 * (k - 1))));
+  return { ...s, x: s.ax + s.dx * t, z: s.az + s.dz * t, maxW: k * unit - 0.9, maxH, span: k };
+}
+
+/** Kennungen der Plätze, die ein Bild ab `key` mit `span` Plätzen belegt. */
+export function spanKeys(slots, key, span = 1) {
+  const s = slots.find((q) => q.key === key);
+  if (!s) return [];
+  return segSlots(slots, s).filter((q) => q.si >= s.si && q.si < s.si + Math.max(1, span)).map((q) => q.key);
 }
 
 /** Baut den ganzen Grundriss ohne 3D: platzierte Räume mit Türen und alle Hängeplätze. */

@@ -7,6 +7,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildMuseum } from './museum.js';
+import { spanSlot } from './rooms.js';
 import { hang, viewPose } from './artworks.js';
 import { Player } from './player.js';
 import { imageSrc, youtubeEmbed, youtubeThumb, KIND_LABEL } from './store.js';
@@ -68,6 +69,8 @@ const MARKUP = `
 export function startMuseum(container, data, opts = {}) {
   container.innerHTML = MARKUP;
   const $ = (id) => container.querySelector(`[data-id="${id}"]`);
+  // Name des Museums oben links (ohne Namen bleibt „Schülerkunst“ stehen)
+  if (data.name) container.querySelector('.brand .name').textContent = data.name;
   const stage = container.querySelector('#stage');
   const ac = new AbortController();
   const on = (target, type, fn, o = {}) => target.addEventListener(type, fn, { ...o, signal: ac.signal });
@@ -189,7 +192,10 @@ export function startMuseum(container, data, opts = {}) {
   const hung = new Map();
   const pickables = [];
   const arts = new Map(data.artworks.map((a) => [a.id, a]));
-  const placed = museum.slots.map((slot) => ({ slot, art: arts.get(data.hangings[slot.key]) })).filter((p) => p.art);
+  // Große Bilder (data.spans) belegen mehrere Plätze: dann hängt das Bild mittig über allen
+  const spans = data.spans || {};
+  const placed = museum.slots.filter((s) => arts.get(data.hangings[s.key]))
+    .map((s) => ({ slot: spanSlot(museum.slots, s.key, spans[s.key] || 1), art: arts.get(data.hangings[s.key]) }));
   const order = placed.map((p) => p.slot.key);
   const catLabel = (i) => 'Nr. ' + String(i + 1).padStart(2, '0');
 
